@@ -23,6 +23,7 @@ for a in ARGS:
     if a.startswith("escala="): SC = float(a.split("=")[1])
 MODES = [a for a in ARGS if a in "ABCD" and len(a) == 1] or list("ABCD")
 STILL = "still" in ARGS
+CAM = next((a.split("=")[1] for a in ARGS if a.startswith("cam=")), "dolly")   # B: dolly | subida | foco | respira
 DATA = next((a.split("=")[1] for a in ARGS if a.startswith("data=")), "esticado")   # layout do 26/11 na proposta A
 W, H = int(1080 * SC) // 2 * 2, int(1350 * SC) // 2 * 2   # pares (exigência do H.264)
 FPS, T = 12, 9.0
@@ -52,14 +53,14 @@ def luzes(k):
         # as luzes sobem devagar, em camadas: o vermelho primeiro, o azul logo depois; no fim, baixam juntas
         t = k / FPS
         out = 1 - smooth((t - (T - 1.2)) / 1.1)
-        r = LOW + (1 - LOW) * smooth(t / 2.4) * out
-        b = LOW + (1 - LOW) * smooth((t - 0.8) / 2.2) * out
+        r = LOW + (1 - LOW) * smooth(t / 1.0) * out
+        b = LOW + (1 - LOW) * smooth((t - 0.3) / 1.0) * out
         return r, b
     if k < len(INTRO_R): return INTRO_R[k], INTRO_B[k]
     j = k - (N - len(OUTRO))
     if j >= 0: return OUTRO[j], OUTRO[j]
     return 1.0, 1.0
-T_ON = (len(INTRO_R) / FPS) if LUZ_MODO == "pisca" else 2.2   # a partir daqui a sala está acesa
+T_ON = (len(INTRO_R) / FPS) if LUZ_MODO == "pisca" else 1.1   # a partir daqui a sala está acesa
 
 def luz_gain(img, sa, r, b):
     if r == 1 and b == 1: return None
@@ -309,59 +310,73 @@ def glitch_strips(img, strips, e, t, frac=0.35, chroma_px=0):
         if sp: out[..., 0] = np.roll(out[..., 0], sp, 1); out[..., 2] = np.roll(out[..., 2], -sp, 1)
     return out
 
-# câmera: deslocamento lateral + zoom out, com paralaxe por camada (o que dá a sensação de 3D)
-CAM_B = dict(x0=px(46), x1=-px(46), y0=px(16), y1=-px(12))
-PARALAXE = {"fundo": 0.25, "felipe": 1.0, "texto": 1.7}
-ZOOM_B = {"fundo": 0.05, "felipe": 0.16, "texto": 0.28}
-
+# câmera da B: o TEXTO FICA FIXO E CENTRALIZADO; só a imagem atrás se move. 4 ideias de profundidade:
+#   dolly   — o fundo se aproxima enquanto o Felipe se afasta (efeito vertigo)
+#   subida  — a câmera sobe: o Felipe desce mais rápido que o fundo (paralaxe vertical)
+#   foco    — o foco passa do fundo para o Felipe (profundidade pela lente)
+#   respira — fundo e Felipe se aproximam e se afastam em ritmos diferentes (dois osciladores)
 def shift_at(img, dx, dy, scale, cx, cy, border=cv2.BORDER_REFLECT):
     """escala em torno de (cx, cy) e desloca"""
     M = np.float32([[scale, 0, dx + (1 - scale) * cx], [0, scale, dy + (1 - scale) * cy]])
     return cv2.warpAffine(img, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=border)
+
+def camera_B(t):
+    """devolve, por camada, (dx, dy, escala) + desfoque do fundo e do Felipe"""
+    u = smooth(t / (T - 0.4))
+    if CAM == "dolly":
+        return dict(bg=(0, 0, 1.0 + 0.14 * u), sj=(0, 0, 1.14 - 0.14 * u), blur_bg=px(1.5), blur_sj=0)
+    if CAM == "subida":
+        return dict(bg=(0, px(10) - px(24) * u, 1.04), sj=(0, px(36) - px(90) * u, 1.10), blur_bg=px(1.5), blur_sj=0)
+    if CAM == "foco":
+        f = smooth((t - T_ON - 0.3) / 1.6)
+        return dict(bg=(0, 0, 1.03 + 0.03 * u), sj=(0, 0, 1.03 + 0.07 * u), blur_bg=px(0.5) + px(7) * f, blur_sj=px(9) * (1 - f))
+    # respira
+    ph = 2 * math.pi * t / T
+    return dict(bg=(0, 0, 1.05 + 0.035 * math.sin(ph)), sj=(0, 0, 1.08 + 0.05 * math.sin(2 * ph + 1.3)), blur_bg=px(1.5), blur_sj=0)
 
 def frame_B(S, k):
     global YY
     if YY is None: YY = np.mgrid[0:H, 0:W].astype(np.float32)
     y, x = YY
     t = k / FPS
-    u = smooth(t / (T - 0.4)); z = 1 - u
-    camx = CAM_B["x0"] + (CAM_B["x1"] - CAM_B["x0"]) * u
-    camy = CAM_B["y0"] + (CAM_B["y1"] - CAM_B["y0"]) * u
-    FACE = (W * 0.42, H * 0.30)                           # o Felipe abre a partir do rosto
-    t0 = T_ON * 0.45
-    # fundo: onda líquida + algumas tiras retas; do desfoque ao foco (termina levemente desfocado: profundidade)
-    eb = resolve(t, t0, 1.0)
+    C = camera_B(t)
+    FACE = (W * 0.42, H * 0.30)
+    t0 = T_ON * 0.4
+    # fundo: onda líquida + algumas tiras retas, do desfoque ao foco
+    eb = resolve(t, t0, 0.6)
     dx, dy = liquid(t, 300, 520, 1.4, 0.0)
     ab = px(70) * (0.1 + 0.9 * eb)
     bg = warp_liquid(S["bg"], dx * ab, dy * ab, chroma=0.25 * eb)
-    bg = glitch_strips(bg, S["strips"], resolve(t, t0, 0.5), t, frac=0.25)
-    bg = cv2.GaussianBlur(bg, (0, 0), px(2.2) + px(20) * eb)
-    bg = shift_at(bg, camx * PARALAXE["fundo"], camy * PARALAXE["fundo"], 1 + ZOOM_B["fundo"] * z, W / 2, H / 2)
+    bg = glitch_strips(bg, S["strips"], resolve(t, t0, 0.35), t, frac=0.25)
+    sig = C["blur_bg"] + px(20) * eb
+    if sig > 0.6: bg = cv2.GaussianBlur(bg, (0, 0), sig)
+    bx, by, bs = C["bg"]
+    bg = shift_at(bg, bx, by, bs, W / 2, H / 2)
     # Felipe: a distorção líquida recua para a direita; o glitch reto corta por cima e some antes
-    es = resolve(t, t0 + 0.4, 1.1)
+    es = resolve(t, t0 + 0.25, 0.7)
     edge = -0.35 + (0.55 + 0.35) * (1 - es)
     ramp = np.clip((x / W - edge) / 0.28, 0, 1) ** 1.3
     dx, dy = liquid(t, 180, 330, 2.2, 1.3)
     amp = px(85) * ramp * (0.35 + 0.65 * es)
     sj = warp_liquid(photo, dx * amp, dy * amp, chroma=0.3 * es + 0.08)
     sa = warp_liquid(alpha, dx * amp, dy * amp)
-    eg = resolve(t, t0 + 0.2, 0.6)
+    eg = resolve(t, t0 + 0.1, 0.4)
     sj = glitch_strips(sj, S["strips"], eg, t, frac=0.35, chroma_px=px(12))
     sa = glitch_strips(sa, S["strips"], eg, t, frac=0.35)
-    pf = PARALAXE["felipe"]; zf = 1 + ZOOM_B["felipe"] * z
-    sj = shift_at(sj, camx * pf, camy * pf, zf, *FACE); sa = shift_at(sa, camx * pf, camy * pf, zf, *FACE)[..., None]
+    if C["blur_sj"] > 0.6:
+        sj = cv2.GaussianBlur(sj, (0, 0), C["blur_sj"]); sa = cv2.GaussianBlur(sa, (0, 0), C["blur_sj"])
+    jx, jy, js = C["sj"]
+    sj = shift_at(sj, jx, jy, js, *FACE); sa = shift_at(sa, jx, jy, js, *FACE)[..., None]
     img = (bg * (1 - sa) + sj * sa) * (1 - 0.45 * S["veil"])
-    # texto: onda fina + glitch, assenta por último e fica limpo
-    et = resolve(t, t0 + 1.2, 0.55)
+    # texto: fixo e centralizado; onda fina + glitch, assenta por último e fica limpo
+    et = resolve(t, t0 + 0.7, 0.35)
     tm = S["text"]
     if et > 0.01:
         dx, dy = liquid(t, 110, 210, 3.5, 2.4)
         at = px(70) * et
         tm = warp_liquid(tm, dx * at, dy * at, border=cv2.BORDER_CONSTANT)
-        tm = glitch_strips(tm, S["strips"], resolve(t, t0 + 1.2, 0.35), t, frac=0.4)
-    pt = PARALAXE["texto"]
-    tm = shift_at(tm, camx * pt, camy * pt, 1 + ZOOM_B["texto"] * z, W / 2, H * 0.72, cv2.BORDER_CONSTANT)[..., None]
-    tm = tm * smooth((t - T_ON - 0.2) / 0.6) * saida(t)
+        tm = glitch_strips(tm, S["strips"], resolve(t, t0 + 0.7, 0.25), t, frac=0.4)
+    tm = tm[..., None] * smooth((t - T_ON * 0.6) / 0.5) * saida(t)
     S["_sa"], S["_tm"] = sa, tm
     img = img * (1 - tm) + OFF * tm
     return light_trail(img, px(55))
