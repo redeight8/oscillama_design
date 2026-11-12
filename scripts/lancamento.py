@@ -45,7 +45,7 @@ EXPO = 1.08                                         # leve aumento de exposiçã
 INTRO_R = [LOW, LOW, LOW, LOW, 0.85, 0.2, LOW, LOW, 1.0, 0.35, LOW, 1.0, 0.6, 1, 1, 1, 1, 1]
 INTRO_B = [LOW, LOW, LOW, LOW, LOW, LOW, 0.75, 0.1, LOW, LOW, 1.0, 0.4, 1.0, 0.8, 1, 1, 1, 1]
 OUTRO = [1.0, 0.6, 0.25, LOW]                             # no fim as luzes baixam (sem apagar) e o loop recomeça
-LUZ_MODO = next((a.split("=")[1] for a in ARGS if a.startswith("luz=")), "pisca")   # pisca | lenta
+LUZ_MODO = next((a.split("=")[1] for a in ARGS if a.startswith("luz=")), "lenta")   # lenta (padrão) | pisca
 
 def luzes(k):
     if LUZ_MODO == "lenta":
@@ -160,11 +160,13 @@ def setup_A():
     # textos da frente
     t, d = canvas()
     d.text((M_, px(86)), "oscillama", font=ImageFont.truetype(MONO_M, px(20)), fill=255, anchor="la")
-    front = arr(t)
+    front_osc = arr(t)
     lt = lettering(px(400))
-    front = paste(front, lt, M_, H - px(120) - lt.shape[0])
+    front_talhr = paste(np.zeros((H, W), np.float32), lt, M_, H - px(120) - lt.shape[0])
+    front = np.maximum(front_osc, front_talhr)
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
-    S = dict(bg=bg, ph=ph, al=al, date=date, info=info, front=front, yy=yy, xx=xx)
+    S = dict(bg=bg, ph=ph, al=al, date=date, info=info, front=front, yy=yy, xx=xx,
+             front_osc=front_osc, front_talhr=front_talhr)
     if DATA == "esticado":
         S.update(g11=g11, w11=w11, w26=w26, left=int(left), y11=int(y11))
     # região das ondas (à direita do rosto), onde a distorção da foto flui
@@ -180,6 +182,11 @@ def date_mask(S, t):
     m = S["date"].copy()
     return paste(m, g, S["left"] - 2, S["y11"] - 2)
 
+def m11_only(S):
+    if "_m11" not in S:
+        S["_m11"] = np.clip(date_mask(S, 0) - S["date"], 0, 1)
+    return S["_m11"]
+
 def warp_date(S, t, m=None):
     """as ondas modulam os números: deslocamento horizontal que cresce para a direita, como as ondas da foto"""
     yy, xx = S["yy"], S["xx"]
@@ -194,14 +201,19 @@ def warp_date(S, t, m=None):
 
 def frame_A(S, k):
     t = k / FPS
-    rev = ease((t - T_ON) / 0.6) * saida(t)              # a data acende com a sala
+    # ordem de entrada: "talhr" → "26" → "11" → "oscillama" e as plataformas
+    r_talhr = ease((t - T_ON - 0.1) / 0.7) * saida(t)
+    r26 = ease((t - T_ON - 0.9) / 0.6) * saida(t)
+    r11 = ease((t - T_ON - 1.5) / 0.6) * saida(t)
+    r_info = smooth((t - T_ON - 2.1) / 0.7) * saida(t)
     push = smooth((t - T_ON) / 6.0)                       # depois, câmera avança bem devagar
     zout = max(1 - ease(t / 2.8), smooth((t - (T - 0.8)) / 0.8))   # abre na entrada; fecha de novo no fim (o loop emenda)
     cx = px(14) * math.sin(2 * math.pi * t / T); cy = px(6) * math.cos(2 * math.pi * t / T)
     sc = 1.02 + 0.10 * zout + 0.02 * push
     bg = shift(S["bg"], -cx * 0.3, -cy * 0.3, sc - 0.02)
-    dmask = np.maximum(warp_date(S, t, date_mask(S, t)), S["info"])
-    dm = shift(dmask, -cx * 0.6, -cy * 0.6, sc - 0.01, cv2.BORDER_CONSTANT)[..., None] * rev * 0.94
+    nums = warp_date(S, t, S["date"] * r26 + m11_only(S) * r11)
+    dmask = np.maximum(nums, S["info"] * r_info)
+    dm = shift(dmask, -cx * 0.6, -cy * 0.6, sc - 0.01, cv2.BORDER_CONSTANT)[..., None] * 0.94
     sj = shift(S["ph"], -cx, -cy, sc); sa = shift(S["al"], -cx, -cy, sc)[..., None]
     f = bg * (1 - sa) + sj * sa
     # as ondas da foto fluem: deslocamento que corre na região à direita do rosto (2 ciclos por loop)
@@ -211,8 +223,8 @@ def frame_A(S, k):
     f = cv2.remap(f, (xx + dxw).astype(np.float32), yy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
     # a data fica na parede, mas as ondas passam através dela (onde há figura, ela fica a 50%)
     de = dm * (1 - 0.5 * sa)
-    tf = smooth((t - T_ON - 1.4) / 0.8) * saida(t)
-    tm = shift(S["front"], -cx * 1.4, -cy * 1.4, 1.0, cv2.BORDER_CONSTANT)[..., None] * tf
+    tm = shift(np.maximum(S["front_talhr"] * r_talhr, S["front_osc"] * r_info),
+               -cx * 1.4, -cy * 1.4, 1.0, cv2.BORDER_CONSTANT)[..., None]
     # o rastro da B, reforçado só no texto: um borrão vertical para baixo, por trás das letras
     L = px(60)
     allm = np.maximum(de[..., 0], tm[..., 0])
@@ -243,51 +255,66 @@ def setup_B():
     fill = cv2.GaussianBlur(cv2.resize(cv2.inpaint(small, hole, 12, cv2.INPAINT_TELEA), (W, H)), (0, 0), 6 * SC)
     a3 = cv2.GaussianBlur(alpha, (0, 0), 3 * SC)[..., None]
     bg = photo * (1 - a3) + fill.astype(np.float32) * a3
-    return dict(text=m, veil=veil, bg=bg)
+    rr = np.random.default_rng(13); strips, yy0 = [], 0
+    while yy0 < H:
+        h = max(1, int(rr.choice([3, 4, 6, 9, 14, 20]) * SC * 1.4))
+        strips.append((yy0, min(H, yy0 + h), rr.normal(0, px(110)), rr.uniform(0, 6.28))); yy0 += h
+    return dict(text=m, veil=veil, bg=bg, strips=strips)
 
-# cada camada tem a sua onda: amplitude, comprimentos, velocidade, fase e tempo para assentar
-CAMADAS_B = {
-    "fundo":  dict(A=190, l1=280, l2=74, w=7,  ph=0.0, tau=1.6, t0=0.0),
-    "felipe": dict(A=140, l1=180, l2=47, w=10, ph=1.3, tau=1.1, t0=0.15),
-    "texto":  dict(A=110, l1=120, l2=33, w=15, ph=2.4, tau=0.8, t0=0.5),
-}
+# cada camada tem uma distorção de NATUREZA própria, e elas se resolvem do fundo para a frente:
+#   fundo  — desfocado e ondulando na vertical (líquido), entra em foco: a sala aparece
+#   felipe — fatiado em tiras deslocadas que deslizam até se remontar: a figura se forma
+#   texto  — sintonia horizontal com as cores separadas: o sinal entra no ar
 YY = None
-def onda_camada(nome, t):
-    c = CAMADAS_B[nome]
-    u = max(0.0, t - T_ON * 0.6 - c["t0"])
-    A = px(c["A"]) * math.exp(-u / c["tau"]) * (0.6 + 0.4 * math.cos(u * 5.5 + c["ph"]))
-    if A < 0.4: return None, 0.0
-    y, x = YY
-    dx = A * (np.sin(2 * np.pi * y / px(c["l1"]) + t * c["w"] + c["ph"])
-              + 0.45 * np.sin(2 * np.pi * y / px(c["l2"]) - t * c["w"] * 1.9))
-    return dx, A
-
-def remap_rgb(img, dx, A):
-    if dx is None: return img
-    y, x = YY
-    out = np.empty_like(img); split = A * 0.35
-    for c, off in ((0, split), (1, 0), (2, -split)):
-        out[..., c] = cv2.remap(img[..., c], (x + dx + off).astype(np.float32), y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
-    return out
-
-def remap_1(m, dx):
-    if dx is None: return m
-    y, x = YY
-    return cv2.remap(m, (x + dx).astype(np.float32), y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+def resolve(t, t0, tau):
+    """1 = distorção total; a partir de t0 decai com constante tau"""
+    return 1.0 if t < t0 else math.exp(-(t - t0) / tau)
 
 def frame_B(S, k):
     global YY
     if YY is None: YY = np.mgrid[0:H, 0:W].astype(np.float32)
+    y, x = YY
     t = k / FPS
-    dxb, Ab = onda_camada("fundo", t)
-    dxs, As = onda_camada("felipe", t)
-    dxt, At = onda_camada("texto", t)
-    bg = remap_rgb(S["bg"], dxb, Ab)
-    sj = remap_rgb(photo, dxs, As)
-    sa = remap_1(alpha, dxs)[..., None]
+    z = 1 - smooth(t / (T - 0.4))                         # zoom out 3D ao longo de todo o vídeo
+    s_bg, s_sj, s_tx = 1 + 0.07 * z, 1 + 0.13 * z, 1 + 0.20 * z
+    t0 = T_ON * 0.45
+    # fundo
+    eb = resolve(t, t0, 0.9)
+    bg = S["bg"]
+    if eb > 0.01:
+        dy = px(46) * eb * np.sin(2 * np.pi * x / px(320) + t * 3.2) * (0.6 + 0.4 * np.sin(2 * np.pi * y / px(500) + t))
+        bg = cv2.remap(bg, x, (y + dy).astype(np.float32), cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+        sig = px(22) * eb
+        if sig > 0.6: bg = cv2.GaussianBlur(bg, (0, 0), sig)
+    bg = shift(bg, 0, 0, s_bg)
+    # Felipe
+    es = resolve(t, t0 + 0.6, 0.75)
+    sj, sa = photo, alpha
+    if es > 0.01:
+        sj = photo.copy(); sa = alpha.copy()
+        for (y0, y1, amp, ph) in S["strips"]:
+            d = int(amp * es * (0.8 + 0.2 * math.sin(t * 6 + ph)))
+            if d:
+                sj[y0:y1] = np.roll(photo[y0:y1], d, 1); sa[y0:y1] = np.roll(alpha[y0:y1], d, 1)
+        sp = int(px(14) * es)
+        if sp:
+            sj = sj.copy(); sj[..., 0] = np.roll(sj[..., 0], sp, 1); sj[..., 2] = np.roll(sj[..., 2], -sp, 1)
+    sj = shift(sj, 0, 0, s_sj); sa = shift(sa, 0, 0, s_sj)[..., None]
     img = (bg * (1 - sa) + sj * sa) * (1 - 0.45 * S["veil"])
-    tm = remap_1(S["text"], dxt)[..., None] * smooth((t - T_ON - 0.2) / 0.6) * saida(t)
+    # texto
+    et = resolve(t, t0 + 1.3, 0.6)
+    tm = S["text"]
+    if et > 0.01:
+        A = px(110) * et * (0.6 + 0.4 * math.cos(t * 7))
+        dx = A * (np.sin(2 * np.pi * y / px(120) + t * 15) + 0.45 * np.sin(2 * np.pi * y / px(33) - t * 28))
+        tm = cv2.remap(tm, (x + dx).astype(np.float32), y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+    tm = shift(tm, 0, 0, s_tx, cv2.BORDER_CONSTANT)[..., None] * smooth((t - T_ON - 0.2) / 0.6) * saida(t)
     S["_sa"], S["_tm"] = sa, tm
+    if et > 0.01:                                          # o texto ainda fora de sintonia: cores separadas
+        sp = int(px(10) * et)
+        tr, tb = np.roll(tm, sp, 1), np.roll(tm, -sp, 1)
+        img[..., 0:1] = img[..., 0:1] * (1 - tr) + OFF[0] * tr
+        img[..., 2:3] = img[..., 2:3] * (1 - tb) + OFF[2] * tb
     img = img * (1 - tm) + OFF * tm
     return light_trail(img, px(55))
 
