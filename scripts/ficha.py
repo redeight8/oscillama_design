@@ -81,7 +81,9 @@ SECOES = [
               "mixadas e masterizadas por felipe couto."]),
     ]),
     ("samples e colaborações", [
-        ("daryã", "sample vocal de ceci mesquita (jangada pirata), processado por meio de sampler granular."),
+        ("daryã", ["sample vocal de ceci mesquita",
+                   "(jangada pirata), processado por meio",
+                   "de sampler granular."]),
         ("talhr", "sample de flauta de clarisse aires, processado por meio de sampler granular."),
     ]),
     ("direção de arte e audiovisual", [
@@ -104,16 +106,17 @@ def wrap_px(text, font, width):
 def text_layers():
     """retorna (máscara do texto, máscara da área escurecida atrás do texto)"""
     t = Image.new("L", (W, H), 0); d = ImageDraw.Draw(t)
-    M = 52
+    M = 92                     # margem lateral (antes 52)
+    MT, MB = 86, 100           # margens de cima e de baixo (antes 46 e 60)
     lt = Image.open(os.path.join(RAIZ, "assets", "lettering_talhr.png"))
     lt = lt.resize((150, int(lt.size[1] * 150 / lt.size[0])), Image.LANCZOS)
-    t.paste(255, (M, 46), lt)
-    d.text((W - M, 52), "ficha técnica", font=ImageFont.truetype(MONO, 15), fill=230, anchor="ra")
+    t.paste(255, (M, MT), lt)
+    d.text((W - M, MT + 6), "ficha técnica", font=ImageFont.truetype(MONO, 15), fill=230, anchor="ra")
 
     f_sec = ImageFont.truetype(MONO, 13)
     f_role = ImageFont.truetype(MONO_L, 17)
     f_name = ImageFont.truetype(MONO, 17)
-    COL1, COL2, RIGHT = M, 470, W - M
+    COL1, COL2, RIGHT = M, M + 418, W - M
     LEAD = 25
     # mede a altura total para ancorar o bloco embaixo
     def layout(draw):
@@ -128,7 +131,7 @@ def text_layers():
                         y += LEAD
                 elif sec.startswith("samples"):
                     if draw: d.text((COL1, Y0 + y), role, font=f_name, fill=245, anchor="la")
-                    for ln in wrap_px(txt, f_role, RIGHT - COL2):
+                    for ln in (txt if isinstance(txt, list) else wrap_px(txt, f_role, RIGHT - COL2)):
                         if draw: d.text((COL2, Y0 + y), ln, font=f_role, fill=225, anchor="la")
                         y += LEAD
                 else:
@@ -143,7 +146,7 @@ def text_layers():
     global Y0
     Y0 = 0
     total = layout(False)
-    Y0 = H - 60 - total + 34
+    Y0 = H - MB - total + 34
     layout(True)
     a = np.asarray(t).astype(np.float32) / 255
     # véu escuro suave atrás do bloco de créditos, para leitura sobre fundos movimentados
