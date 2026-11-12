@@ -1,7 +1,8 @@
 """oscillama — talhr · contracapa animada (card 2), sincronizada com a capa (esticar3d.py)
 - mesma órbita de câmera (20x10 px, 10 s), mesmas profundidades, mesmo obturador lento, 12 fps
 - fundo com efeito 'esticar' (B) respirando; figura + olhos intactos
-- o rastro do 'r' acende junto com o esticar do 'r' na capa (1ª metade do ciclo)
+- o rastro do 'r' acende junto com o esticar do 'r' na capa (0-60% do ciclo)
+- olhos em sequenciador: acendem um por vez num padrão rítmico
 uso (da raiz do repositório):
   python3 scripts/contracapa_3d.py 01.png assets/mascara_01.png assets/lettering_talhr.png arte/animacoes/02_contracapa_3d
 """
@@ -42,10 +43,36 @@ def shift(img, dx, dy, scale=1.0, border=cv2.BORDER_REFLECT):
     return cv2.warpAffine(img, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=border)
 
 def stretch_env(t):
-    """sincronizado com a capa: o 'r' estica só na 1ª metade do ciclo (na 2ª é a vez do olho)"""
-    if int(t * 2) % 2 != 0: return 0.0, 0.0
-    u = (2 * t) % 1.0
+    """sincronizado com a capa: o 'r' estica de 0 a 60% do ciclo (mesma janela de capa.py)"""
+    start, length = 0.0, 0.6
+    u = (t - start) % 1.0
+    if u >= length: return 0.0, 0.0
+    u /= length
     return u, 0.5 - 0.5 * math.cos(2 * math.pi * u)
+
+# ---------- olhos: sequenciador — acendem um por vez, num padrão rítmico, como os passos de uma bateria eletrônica
+red = ((r > 90) & (r > g * 1.6) & (r > b * 1.2)).astype(np.uint8)
+red = cv2.morphologyEx(red, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
+_n, _lab, _st, _ce = cv2.connectedComponentsWithStats(red)
+EYE_IDS = sorted([i for i in range(1, _n) if _st[i, cv2.CC_STAT_AREA] > 150], key=lambda i: _ce[i][0])
+_soft = cv2.GaussianBlur(cv2.dilate(np.isin(_lab, EYE_IDS).astype(np.uint8) * 255, np.ones((15, 15), np.uint8)).astype(np.float32) / 255, (0, 0), 2)
+photo_noeyes = cv2.inpaint(photo.astype(np.uint8), cv2.dilate(red * 255, np.ones((25, 25), np.uint8)), 15, cv2.INPAINT_TELEA).astype(np.float32)
+EYES = []
+for i in EYE_IDS:
+    x, y, w_, h_ = _st[i, :4]
+    x0, y0, x1, y1 = x - 18, y - 18, x + w_ + 18, y + h_ + 18
+    EYES.append((x0, y0, photo[y0:y1, x0:x1].copy(), _soft[y0:y1, x0:x1].copy()))
+SEQ_STEPS = 32                     # passos por ciclo de 10 s (~0,31 s por passo)
+SEQ = [0, 3, 6, 8, 2, 9, 5, 7, 1, 4, 6, 9, 0, 2, 5, 8]
+SEQ_OFF = 0.18                     # quanto sobra de um olho apagado
+
+def subject_src(t):
+    img = photo_noeyes.copy()
+    on = SEQ[int(t * SEQ_STEPS) % len(SEQ)] % len(EYES)
+    for j, (x0, y0, rgb, a) in enumerate(EYES):
+        aa = (a * (1.0 if j == on else SEQ_OFF))[..., None]
+        img[y0:y0 + a.shape[0], x0:x0 + a.shape[1]] = img[y0:y0 + a.shape[0], x0:x0 + a.shape[1]] * (1 - aa) + rgb * aa
+    return img
 
 # ---------- fundo 'esticar' animado: comprimentos de cada linha respiram com o tempo
 rr = np.random.default_rng(5)
@@ -127,7 +154,7 @@ def frame(t):
     breath = 0.5 - 0.5 * math.cos(2 * math.pi * t)
     bg = shift(fx_esticar(bg_plate, t), -cx * DEPTH["bg"], -cy * DEPTH["bg"], 1.04 + 0.01 * breath)
     ss = 1.04 + 0.025 * breath
-    sj = shift(photo, -cx * DEPTH["subj"], -cy * DEPTH["subj"], ss)
+    sj = shift(subject_src(t), -cx * DEPTH["subj"], -cy * DEPTH["subj"], ss)
     sa = shift(keep, -cx * DEPTH["subj"], -cy * DEPTH["subj"], ss)[..., None]
     f = bg * (1 - sa) + sj * sa
     f = light_trail(f, 40 + 30 * math.sin(4 * math.pi * t))

@@ -156,18 +156,22 @@ def info_mask():
     return np.asarray(t).astype(np.float32) / 255
 INFO = info_mask()
 
-EYE_H = 74               # altura da faixa que estica
+EYE_H = 124              # altura da faixa que estica (intensificado: antes 74)
 EYE_L = 470              # comprimento máximo do rastro
 eye_ph = np.random.default_rng(9).uniform(0, 6.28, EYE_H)
 EYE_MODE = "esticar"
 for a in sys.argv[5:]:
     if a.startswith("olho="): EYE_MODE = a[5:]
 
+# janelas dos efeitos no ciclo (início, duração): cada um ocupa 60% do loop, e eles se sobrepõem
+# na entrada e na saída — quando o 'r' está quase voltando, o olho já começa a distorcer (e vice-versa)
+JANELA = {"r": (0.0, 0.6), "olho": (0.45, 0.6)}
+
 def stretch_env(t, who="r"):
-    """o 'r' estica na 1ª metade do ciclo, o olho na 2ª: os dois se alternam"""
-    half = 0 if who == "r" else 1
-    if int(t * 2) % 2 != half: return 0.0, 0.0
-    u = (2 * t) % 1.0
+    start, length = JANELA["r" if who == "r" else "olho"]
+    u = (t - start) % 1.0
+    if u >= length: return 0.0, 0.0
+    u /= length
     return u, 0.5 - 0.5 * math.cos(2 * math.pi * u)
 
 def eye_fx(img, t, center=None):
@@ -178,14 +182,21 @@ def eye_fx(img, t, center=None):
     cx, cy = (int(round(center[0])), int(round(center[1]))) if center else EYE
     y0 = cy - EYE_H // 2
     band = img[y0:y0 + EYE_H]
-    wv = np.exp(-((np.arange(EYE_H) - EYE_H / 2) / (EYE_H * 0.42)) ** 4)[:, None, None]   # bordas suaves
+    wv = np.exp(-((np.arange(EYE_H) - EYE_H / 2) / (EYE_H * 0.46)) ** 4)[:, None, None]   # bordas suaves
     if EYE_MODE == "esticar":
-        colpx = band[:, cx - 2:cx + 2].mean(1)                                            # coluna na íris
-        lens = EYE_L * env * (0.55 + 0.45 * np.sin(eye_ph + 2 * math.pi * t2 * 2))
+        # intensificado: as linhas do olho também escorregam para os lados (desfigura o olho em si)
+        jit = np.random.default_rng(int(t2 * 997) + 3).normal(0, 1, EYE_H)
+        jit = np.convolve(jit, np.ones(3) / 3, "same") * 42 * env
+        src = band.copy()
+        for yy in range(EYE_H):
+            d = int(jit[yy] * wv[yy, 0, 0])
+            if d: band[yy, cx - 140:cx + 140] = np.roll(src[yy, cx - 140:cx + 140], d, 0)
+        colpx = src[:, cx - 2:cx + 2].mean(1)                                             # coluna na íris
+        lens = EYE_L * env * (0.6 + 0.4 * np.sin(eye_ph + 2 * math.pi * t2 * 2))
         xs = np.arange(W - (cx - 6))[None, :]
         on = (xs < lens[:, None]).astype(np.float32)
         fade = np.clip(1 - xs / (EYE_L * 1.1), 0, 1)
-        k = (on * (0.6 + 0.4 * fade))[..., None] * wv
+        k = (on * (0.85 + 0.15 * fade))[..., None] * wv
         seg = band[:, cx - 6:]
         band[:, cx - 6:] = seg * (1 - k) + colpx[:, None, :] * k
     elif EYE_MODE == "graos":
@@ -245,7 +256,8 @@ def light_trail(img, L, thresh=110, gain=0.7):
 
 if "still" in sys.argv[5:]:
     # peça estática para avaliação: sem câmera, sem obturador
-    estados = [("repouso", 0.0), ("r_esticado", 0.25), ("olho_esticado", 0.75)]
+    # com as janelas sobrepostas, o momento mais quieto do loop é logo depois da virada (t=0,025)
+    estados = [("repouso", 0.025), ("r_esticado", 0.3), ("transicao", 0.53), ("olho_esticado", 0.75)]
     if LUZES: estados += [("vermelha_falhando", 19 / N), ("azul_falhando", 54 / N)]
     a3s = cv2.GaussianBlur(alpha, (0, 0), 2)[..., None]
     for name, t in estados:
