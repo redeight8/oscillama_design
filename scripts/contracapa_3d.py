@@ -14,7 +14,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 PHOTO, MASK, LET, OUT = sys.argv[1:5]
 W, H, FPS, N = 1080, 1350, 12, 120
-CAM = (20, 10)
+CAM = (17, 8.5)        # 15% menos que nos outros cards (pedido: balançava demais)
 DEPTH = {"bg": 0.35, "subj": 1.0, "text": 1.7}
 INT = 0.85
 MONO_L = os.path.join(FONTES, "JetBrainsMono-Regular.ttf")   # legibilidade: blocos em Regular (antes Light)

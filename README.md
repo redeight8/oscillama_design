@@ -32,7 +32,7 @@ O EP usa síntese e samples processados em sampler granular: o som é desmontado
 - **Contracapa (foto 01).** O rastro do “r” atravessa da capa para a contracapa, na mesma altura e no mesmo instante. O efeito *esticar* age só no fundo. A fileira de olhos vermelhos vira um sequenciador: os olhos acendem um por vez num padrão rítmico, como os passos de uma bateria eletrônica.
 - **Ficha técnica (foto 11, sem rosto).** O recorte mostra só as ondas de distorção da foto, como um sinal de áudio.
 - **Agradecimentos (foto 09, sem rosto).** Um recorte abstrato da foto, um gradiente de vermelho para magenta com luz entrando pela direita.
-- **3D.** Quando há figura, a imagem é separada em três camadas (fundo, figura e texto). Na ficha e nos agradecimentos, que não têm figura, a profundidade vem da luz. Uma câmera faz uma órbita lenta de 20×10 px com obturador lento (slow shutter), igual em todas as peças. Nos cards de texto longo, o texto fica quase parado.
+- **3D.** Quando há figura, a imagem é separada em três camadas (fundo, figura e texto). Na ficha e nos agradecimentos, que não têm figura, a profundidade vem da luz. Uma câmera faz uma órbita lenta de 20×10 px com obturador lento (slow shutter); na contracapa, a órbita é 15% menor (17×8,5 px). Nos cards de texto longo, o texto fica quase parado.
 
 ### Textos
 
