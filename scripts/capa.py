@@ -46,7 +46,7 @@ photo = np.asarray(crop45(Image.open(PHOTO).convert("RGB"))).astype(np.float32)
 alpha = np.asarray(crop45(Image.open(MASK).convert("L"))).astype(np.float32) / 255
 
 # fundo sem o Felipe (preenchido), para revelar o que fica atrás quando a câmera se move
-if PARALLAX:
+if True:
     small = cv2.resize(photo.astype(np.uint8), (W // 3, H // 3), interpolation=cv2.INTER_AREA)
     hole = cv2.resize((alpha > 0.15).astype(np.uint8) * 255, (W // 3, H // 3))
     hole = cv2.dilate(hole, np.ones((9, 9), np.uint8))
@@ -54,6 +54,30 @@ if PARALLAX:
     filled = cv2.GaussianBlur(cv2.resize(filled, (W, H), interpolation=cv2.INTER_CUBIC), (0, 0), 6)
     a3 = cv2.GaussianBlur(alpha, (0, 0), 3)[..., None]
     bg_plate = photo * (1 - a3) + filled.astype(np.float32) * a3
+
+# ---------------- luzes do fundo: o halo vermelho e a esfera azul apagam e acendem
+LUZES = "luzes" in sys.argv[5:]
+LUZ_BASE = 0.10                                        # quanto sobra de luz com tudo apagado
+_rb = cv2.GaussianBlur(bg_plate, (0, 0), 30)
+W_RED = (_rb[..., 0] / (_rb[..., 0] + _rb[..., 2] + 1e-3))[..., None]   # peso da luz vermelha por pixel
+W_BLUE = 1 - W_RED
+
+FLICK = [0.55, 0.05, 0.85, 0.2, 1.0, 0.6]              # o tremido de uma lâmpada pegando
+def luz_env(t, off0, off1, fade=0.03, flick=0.05):
+    """1 = acesa. apaga com um fade curto em off0, fica apagada, e volta tremendo até off1"""
+    if t < off0 or t >= off1: return 1.0
+    if t < off0 + fade: return 1 - (t - off0) / fade
+    if t < off1 - flick: return 0.0
+    i = int((t - (off1 - flick)) / flick * len(FLICK))
+    return FLICK[min(i, len(FLICK) - 1)]
+
+def luz_vermelha(t): return luz_env(t, 0.26, 0.44)    # apaga enquanto o 'r' estica
+def luz_azul(t):     return luz_env(t, 0.60, 0.80)    # apaga enquanto o olho estica
+
+def lit_bg(t):
+    if not LUZES: return bg_plate
+    g = LUZ_BASE + (1 - LUZ_BASE) * (W_RED * luz_vermelha(t) + W_BLUE * luz_azul(t))
+    return bg_plate * g
 
 def shift(img, dx, dy, scale=1.0, border=cv2.BORDER_REFLECT):
     M = np.float32([[scale, 0, dx + (1 - scale) * W / 2], [0, scale, dy + (1 - scale) * H / 2]])
@@ -184,7 +208,7 @@ def frame(t):
     if PARALLAX:
         cx = CAM[0] * math.cos(2 * math.pi * t); cy = CAM[1] * math.sin(2 * math.pi * t)
         breath = 0.5 - 0.5 * math.cos(2 * math.pi * t)
-        bg = shift(bg_plate, -cx * DEPTH["bg"], -cy * DEPTH["bg"], 1.04 + 0.01 * breath)
+        bg = shift(lit_bg(t), -cx * DEPTH["bg"], -cy * DEPTH["bg"], 1.04 + 0.01 * breath)
         ss, sdx, sdy = 1.04 + 0.025 * breath, -cx * DEPTH["subj"], -cy * DEPTH["subj"]
         sj = shift(photo, sdx, sdy, ss)
         sa = shift(alpha, sdx, sdy, ss)[..., None]
@@ -208,9 +232,13 @@ def light_trail(img, L, thresh=110, gain=0.7):
 
 if "still" in sys.argv[5:]:
     # peça estática para avaliação: sem câmera, sem obturador
-    for name, t in [("repouso", 0.0), ("r_esticado", 0.25), ("olho_esticado", 0.75)]:
+    estados = [("repouso", 0.0), ("r_esticado", 0.25), ("olho_esticado", 0.75)]
+    if LUZES: estados += [("vermelha_apagada", 0.36), ("azul_apagada", 0.70)]
+    a3s = cv2.GaussianBlur(alpha, (0, 0), 2)[..., None]
+    for name, t in estados:
         tm = text_mask(t)[..., None]
-        f = light_trail(eye_fx(photo, t), 55) * (1 - tm) + OFF * tm
+        base = lit_bg(t) * (1 - a3s) + photo * a3s
+        f = light_trail(eye_fx(base, t), 55) * (1 - tm) + OFF * tm
         f = f + rng.normal(0, 12, (H, W, 1))
         Image.fromarray(np.clip(f, 0, 255).astype(np.uint8)).save(f"{OUT}_{name}.png")
     print("stills ok"); sys.exit()

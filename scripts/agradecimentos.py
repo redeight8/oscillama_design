@@ -62,13 +62,13 @@ def text_layers():
     lt = Image.open(os.path.join(RAIZ, "assets", "lettering_talhr.png"))
     lt = lt.resize((150, int(lt.size[1] * 150 / lt.size[0])), Image.LANCZOS)
     t.paste(255, (M, MT), lt)
-    d.text((W - M, MT + 6), "agradecimentos", font=ImageFont.truetype(MONO_M, 15), fill=230, anchor="ra")
+    d.text((W - M, MT + 6), "agradecimentos", font=ImageFont.truetype(MONO_M, 17), fill=230, anchor="ra")
 
-    f_txt = ImageFont.truetype(MONO, 18)
-    f_nome = ImageFont.truetype(MONO_M, 17)
+    f_txt = ImageFont.truetype(MONO, 23)      # corpo 23, o mesmo da contracapa
+    f_nome = ImageFont.truetype(MONO_M, 23)
     intro = wrap_px(INTRO, f_txt, W - 2 * M)
     COLS, ROWS = 3, 5
-    LEAD_T, LEAD_N = 28, 30
+    LEAD_T, LEAD_N = 34, 36
     total = len(intro) * LEAD_T + 34 + LEAD_T + 22 + ROWS * LEAD_N
     y = H - MB - total
     top = y

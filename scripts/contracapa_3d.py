@@ -96,9 +96,9 @@ XS = np.arange(W)[None, :]
 P1 = ("“talhr” parte de uma expressão informal e popular, funcionando como uma resposta "
       "que habita passado, presente e futuro.")
 P2_LINES = ["no intervalo entre osciladores e samples,",
-            "o ep toma forma: o primeiro registro",
-            "do laboratório sonoro de oscillama."]
-CONCLUSAO = "hoje, talhr chega ao presente."
+            "o primeiro registro do laboratório",
+            "sonoro de oscillama cria forma."]
+CONCLUSAO = ""   # removida
 
 def static_text():
     t = Image.new("L", (W, H), 0); d = ImageDraw.Draw(t)

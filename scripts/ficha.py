@@ -82,10 +82,10 @@ SECOES = [
               "mixadas e masterizadas por felipe couto."]),
     ]),
     ("samples e colaborações", [
-        ("daryã", ["sample vocal de ceci mesquita",
-                   "(jangada pirata), processado por meio",
-                   "de sampler granular."]),
-        ("talhr", "sample de flauta de clarisse aires, processado por meio de sampler granular."),
+        ("daryã", ["sample vocal de ceci mesquita (jangada pirata),",
+                   "processado por meio de sampler granular."]),
+        ("talhr", ["sample de flauta de clarisse aires,",
+                   "processado por meio de sampler granular."]),
     ]),
     ("direção de arte e audiovisual", [
         ("capa do ep, fotografia, vídeo, design e direção de imagem", "taís monteiro"),
@@ -112,19 +112,22 @@ def text_layers():
     lt = Image.open(os.path.join(RAIZ, "assets", "lettering_talhr.png"))
     lt = lt.resize((150, int(lt.size[1] * 150 / lt.size[0])), Image.LANCZOS)
     t.paste(255, (M, MT), lt)
-    d.text((W - M, MT + 6), "ficha técnica", font=ImageFont.truetype(MONO_M, 15), fill=230, anchor="ra")
+    d.text((W - M, MT + 6), "ficha técnica", font=ImageFont.truetype(MONO_M, 17), fill=230, anchor="ra")
 
-    f_sec = ImageFont.truetype(MONO_M, 13)     # legibilidade: pesos um grau acima
-    f_role = ImageFont.truetype(MONO, 17)
-    f_name = ImageFont.truetype(MONO_M, 17)
-    COL1, COL2, RIGHT = M, M + 418, W - M
-    LEAD = 25
+    # legibilidade: corpo 23, o mesmo da contracapa
+    f_sec = ImageFont.truetype(MONO_M, 15)
+    f_role = ImageFont.truetype(MONO, 23)
+    f_name = ImageFont.truetype(MONO_M, 23)
+    COL1, RIGHT = M, W - M
+    COL2_S = M + 150           # samples: nome da faixa curto, descrição larga
+    COL2_D = M + 560           # direção: função larga, nome à direita
+    LEAD = 34
     # mede a altura total para ancorar o bloco embaixo
     def layout(draw):
         y = 0
         for i, (sec, items) in enumerate(SECOES):
             if draw: d.text((COL1, Y0 + y), f"{i + 1:02d}  {sec}", font=f_sec, fill=170, anchor="la")
-            y += 34
+            y += 40
             for role, txt in items:
                 if role == "":
                     for ln in (txt if isinstance(txt, list) else wrap_px(txt, f_role, RIGHT - COL1)):
@@ -132,14 +135,14 @@ def text_layers():
                         y += LEAD
                 elif sec.startswith("samples"):
                     if draw: d.text((COL1, Y0 + y), role, font=f_name, fill=245, anchor="la")
-                    for ln in (txt if isinstance(txt, list) else wrap_px(txt, f_role, RIGHT - COL2)):
-                        if draw: d.text((COL2, Y0 + y), ln, font=f_role, fill=225, anchor="la")
+                    for ln in (txt if isinstance(txt, list) else wrap_px(txt, f_role, RIGHT - COL2_S)):
+                        if draw: d.text((COL2_S, Y0 + y), ln, font=f_role, fill=225, anchor="la")
                         y += LEAD
                 else:
-                    rl = wrap_px(role, f_role, COL2 - COL1 - 30)
+                    rl = wrap_px(role, f_role, COL2_D - COL1 - 24)
                     for j, ln in enumerate(rl):
                         if draw: d.text((COL1, Y0 + y + j * LEAD), ln, font=f_role, fill=200, anchor="la")
-                    if draw: d.text((COL2, Y0 + y), txt, font=f_name, fill=245, anchor="la")
+                    if draw: d.text((COL2_D, Y0 + y), txt, font=f_name, fill=245, anchor="la")
                     y += LEAD * len(rl)
                 y += 8
             y += 34
@@ -148,6 +151,7 @@ def text_layers():
     Y0 = 0
     total = layout(False)
     Y0 = H - MB - total + 34
+    print('ficha: bloco de', total, 'px')
     layout(True)
     a = np.asarray(t).astype(np.float32) / 255
     # véu escuro suave atrás do bloco de créditos, para leitura sobre fundos movimentados

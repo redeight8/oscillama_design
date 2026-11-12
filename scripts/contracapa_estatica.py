@@ -92,9 +92,9 @@ P1 = ("\u201ctalhr\u201d parte de uma expressão informal e popular, funcionando
       "que habita passado, presente e futuro.")
 # quebras manuais: a pausa principal cai nos dois-pontos, sem palavra órfã
 P2_LINES = ["no intervalo entre osciladores e samples,",
-            "o ep toma forma: o primeiro registro",
-            "do laboratório sonoro de oscillama."]
-CONCLUSAO = "hoje, talhr chega ao presente."
+            "o primeiro registro do laboratório",
+            "sonoro de oscillama cria forma."]
+CONCLUSAO = ""   # removida
 
 ARM_TOP = band_top + int(np.where(col > 0.4)[0].min())
 ARM_BOT = band_top + int(np.where(col > 0.4)[0].max())
