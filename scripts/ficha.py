@@ -2,8 +2,12 @@
 fundos:
   onda     -> recorte da foto 11 só na região das ondas de distorção
   ausencia -> fundo da foto 01 (contracapa) sem a figura: o 'esticar' segue desenhando o contorno de onde ele estava
+versão aprovada: onda, com 3D
 uso (da raiz do repositório):
-  python3 scripts/ficha.py <saida_sem_ext> [onda] [ausencia]
+  python3 scripts/ficha.py arte/estaticas/ficha onda                 (estática)
+  python3 scripts/ficha.py arte/animacoes/03_ficha_3d onda 3d        (animação, sincronizada com capa e contracapa)
+3d: sem figura para recortar, a profundidade vem da luz da imagem (ondas claras = mais perto);
+    as ondas ondulam devagar; câmera 20x10 px, 10 s, 12 fps, slow shutter, como nos outros cards
 """
 import sys, os, math
 import numpy as np, cv2
@@ -14,7 +18,8 @@ FONTES = os.path.join(RAIZ, "fontes")
 MONO = os.path.join(FONTES, "JetBrainsMono-Regular.ttf")
 MONO_L = os.path.join(FONTES, "JetBrainsMono-Light.ttf")
 OUT = sys.argv[1]
-MODES = sys.argv[2:] or ["onda", "ausencia"]
+ANIM = "3d" in sys.argv[2:]
+MODES = [m for m in sys.argv[2:] if m != "3d"] or ["onda", "ausencia"]
 W, H = 1080, 1350
 OFF = np.array([236, 228, 232], np.float32)
 
@@ -147,12 +152,69 @@ def text_layers():
     return a, veil, Y0
 
 TM, VEIL, Y0 = text_layers()
-for mode in MODES:
-    bg = bg_onda() if mode == "onda" else bg_ausencia()
-    f = light_trail(bg, 55)
-    f = f * (1 - 0.55 * VEIL[..., None])
-    tm = TM[..., None]
-    f = f * (1 - tm) + OFF * tm
-    f = f + np.random.default_rng(21).normal(0, 12, (H, W, 1))
-    Image.fromarray(np.clip(f, 0, 255).astype(np.uint8)).save(f"{OUT}_{mode}.png")
-    print(mode, "ok; créditos começam em", Y0)
+
+if not ANIM:
+    for mode in MODES:
+        bg = bg_onda() if mode == "onda" else bg_ausencia()
+        f = light_trail(bg, 55)
+        f = f * (1 - 0.55 * VEIL[..., None])
+        tm = TM[..., None]
+        f = f * (1 - tm) + OFF * tm
+        f = f + np.random.default_rng(21).normal(0, 12, (H, W, 1))
+        Image.fromarray(np.clip(f, 0, 255).astype(np.uint8)).save(f"{OUT}_{mode}.png")
+        print(mode, "ok; créditos começam em", Y0)
+    sys.exit()
+
+# ------------------------------------------------------------ animação 3D
+import subprocess
+FPS, N = 12, 120
+CAM = (20, 10)
+DEPTH_BG = (0.3, 1.2)       # profundidade do fundo: escuro -> claro
+DEPTH_TEXT = 1.7
+bg = bg_onda() if MODES[0] == "onda" else bg_ausencia()
+lum = cv2.GaussianBlur(bg.mean(2) / 255, (0, 0), 25)
+depth = DEPTH_BG[0] + (DEPTH_BG[1] - DEPTH_BG[0]) * (lum - lum.min()) / (lum.max() - lum.min() + 1e-6)
+YY, XX = np.mgrid[0:H, 0:W].astype(np.float32)
+CXs, CYs = XX - W / 2, YY - H / 2
+rng = np.random.default_rng(4)
+
+def shift(img, dx, dy, border=cv2.BORDER_CONSTANT):
+    M = np.float32([[1, 0, dx], [0, 1, dy]])
+    return cv2.warpAffine(img, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=border)
+
+def frame(t):
+    cx = CAM[0] * math.cos(2 * math.pi * t); cy = CAM[1] * math.sin(2 * math.pi * t)
+    s = 1.05 + 0.02 * (0.5 - 0.5 * math.cos(2 * math.pi * t))
+    # ondulação lenta + parallax pela profundidade (amostragem inversa)
+    wave = 9 * np.sin(2 * np.pi * YY / 340 + 2 * math.pi * t) + 4 * np.sin(2 * np.pi * YY / 97 - 4 * math.pi * t)
+    mx = (CXs / s + W / 2) + cx * depth + wave
+    my = (CYs / s + H / 2) + cy * depth
+    f = cv2.remap(bg, mx.astype(np.float32), my.astype(np.float32), cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    f = light_trail(f, int(40 + 30 * math.sin(4 * math.pi * t)))
+    veil = shift(VEIL, -cx * DEPTH_TEXT, -cy * DEPTH_TEXT, cv2.BORDER_REPLICATE)[..., None]
+    f = f * (1 - 0.55 * veil)
+    tm = shift(TM, -cx * DEPTH_TEXT, -cy * DEPTH_TEXT)[..., None]
+    return f * (1 - tm) + OFF * tm
+
+acc, frames = None, []
+for kk in range(2 * N):
+    k = kk % N; t = k / N
+    f = frame(t)
+    acc = f if acc is None else acc * 0.55 + f * 0.45
+    if kk < N: continue
+    o = acc * (1 - 0.12 * ((np.arange(H) + k) % 3 == 0)[:, None, None])
+    o = o + rng.normal(0, 12, (H, W, 1))
+    frames.append(np.clip(o, 0, 255).astype(np.uint8))
+
+mp4, gif = OUT + ".mp4", OUT + ".gif"
+p = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
+                      "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
+                      "-movflags", "+faststart", mp4], stdin=subprocess.PIPE)
+for fr in frames: p.stdin.write(fr.tobytes())
+p.stdin.close(); p.wait()
+subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", mp4, "-vf",
+                "scale=432:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96:stats_mode=diff[p];"
+                "[b][p]paletteuse=dither=bayer:bayer_scale=5", gif], check=True)
+subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", mp4, "-c:v", "libx264", "-preset", "slow", "-crf", "23",
+                "-pix_fmt", "yuv420p", "-movflags", "+faststart", OUT + "_instagram.mp4"], check=True)
+print(OUT, os.path.getsize(mp4) // 1024, "KB mp4")
