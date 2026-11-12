@@ -2,10 +2,11 @@
 - lettering "talhr" extraído da capa do EP; o braço do 'r' estica (time-stretch) e volta inteiro
 - o olho do Felipe estica com o mesmo gesto, alternando com o 'r' (r: 0-5 s, olho: 5-10 s)
 - zoom 15%: olho na linha do terço superior
+- luzes: o halo vermelho e a esfera azul falham (mau contato), e o Felipe sente a falha
 - 3d: parallax em 3 camadas (fundo / Felipe / texto), câmera em órbita 20x10 px, 10 s, 12 fps, slow shutter
 uso (da raiz do repositório):
-  python3 scripts/capa.py 15.png assets/mascara_15.png assets/lettering_talhr.png arte/animacoes/01_capa_3d 3d olho=esticar
-  python3 scripts/capa.py 15.png assets/mascara_15.png assets/lettering_talhr.png arte/estaticas/capa still olho=esticar
+  python3 scripts/capa.py 15.png assets/mascara_15.png assets/lettering_talhr.png arte/animacoes/01_capa_3d 3d olho=esticar luzes
+  python3 scripts/capa.py 15.png assets/mascara_15.png assets/lettering_talhr.png arte/estaticas/capa still olho=esticar luzes
 """
 import sys, math, subprocess, os
 import os
@@ -55,29 +56,40 @@ if True:
     a3 = cv2.GaussianBlur(alpha, (0, 0), 3)[..., None]
     bg_plate = photo * (1 - a3) + filled.astype(np.float32) * a3
 
-# ---------------- luzes do fundo: o halo vermelho e a esfera azul apagam e acendem
+# ---------------- luzes falhando: o halo vermelho e a esfera azul piscam como mau contato
+# cada falha dura de 1 a 5 quadros (0,08-0,4 s a 12 fps), em momentos irregulares do loop.
+# o fundo cai até LUZ_BASE; o Felipe perde só SUJ_AMT da luz daquela cor (ele também é iluminado por ela).
 LUZES = "luzes" in sys.argv[5:]
-LUZ_BASE = 0.10                                        # quanto sobra de luz com tudo apagado
-_rb = cv2.GaussianBlur(bg_plate, (0, 0), 30)
-W_RED = (_rb[..., 0] / (_rb[..., 0] + _rb[..., 2] + 1e-3))[..., None]   # peso da luz vermelha por pixel
-W_BLUE = 1 - W_RED
+LUZ_BASE = 0.10
+SUJ_AMT = 0.5
+RED = np.ones(N); BLUE = np.ones(N)
+for k, v in {17: 0.15, 18: 0.9, 19: 0.05, 20: 0.1, 21: 0.6,
+             41: 0.2, 42: 0.85, 43: 0.1,
+             66: 0.1, 67: 0.05, 68: 0.35, 69: 0.05, 70: 0.7,
+             101: 0.25,
+             113: 0.1, 114: 0.5}.items(): RED[k] = v
+for k, v in {29: 0.1, 30: 0.6,
+             53: 0.2, 54: 0.05, 55: 0.5,
+             79: 0.1, 80: 0.9, 81: 0.05, 82: 0.7,
+             93: 0.15,
+             109: 0.2, 110: 0.05, 111: 0.6}.items(): BLUE[k] = v
 
-FLICK = [0.55, 0.05, 0.85, 0.2, 1.0, 0.6]              # o tremido de uma lâmpada pegando
-def luz_env(t, off0, off1, fade=0.03, flick=0.05):
-    """1 = acesa. apaga com um fade curto em off0, fica apagada, e volta tremendo até off1"""
-    if t < off0 or t >= off1: return 1.0
-    if t < off0 + fade: return 1 - (t - off0) / fade
-    if t < off1 - flick: return 0.0
-    i = int((t - (off1 - flick)) / flick * len(FLICK))
-    return FLICK[min(i, len(FLICK) - 1)]
+def luz_vermelha(t): return RED[int(round(t * N)) % N]
+def luz_azul(t):     return BLUE[int(round(t * N)) % N]
 
-def luz_vermelha(t): return luz_env(t, 0.26, 0.44)    # apaga enquanto o 'r' estica
-def luz_azul(t):     return luz_env(t, 0.60, 0.80)    # apaga enquanto o olho estica
+def luz_gain(img, sa, t):
+    """mapa de ganho para um quadro: pesa vermelho/azul pela cor da própria imagem"""
+    r, b = luz_vermelha(t), luz_azul(t)
+    if r == 1 and b == 1: return None
+    sm = cv2.GaussianBlur(img, (0, 0), 25)
+    wr = (sm[..., 0] / (sm[..., 0] + sm[..., 2] + 1e-3))[..., None]
+    wb = 1 - wr
+    g_bg = LUZ_BASE + (1 - LUZ_BASE) * (wr * r + wb * b)
+    g_sj = 1 - SUJ_AMT * (wr * (1 - r) + wb * (1 - b))
+    return g_bg * (1 - sa) + g_sj * sa
 
 def lit_bg(t):
-    if not LUZES: return bg_plate
-    g = LUZ_BASE + (1 - LUZ_BASE) * (W_RED * luz_vermelha(t) + W_BLUE * luz_azul(t))
-    return bg_plate * g
+    return bg_plate                                     # (as luzes agem depois do obturador)
 
 def shift(img, dx, dy, scale=1.0, border=cv2.BORDER_REFLECT):
     M = np.float32([[scale, 0, dx + (1 - scale) * W / 2], [0, scale, dy + (1 - scale) * H / 2]])
@@ -220,9 +232,10 @@ def frame(t):
     else:
         s = 1 + 0.025 * (0.5 - 0.5 * math.cos(2 * math.pi * t))
         f = shift(eye_fx(photo, t), 0, 0, s)
+        sa = shift(alpha, 0, 0, s)[..., None]
         tm = text_mask(t)[..., None]
     f = light_trail(f, 40 + 30 * math.sin(4 * math.pi * t))  # rastro só na foto: o texto fica limpo
-    return f * (1 - tm) + OFF * tm
+    return f * (1 - tm) + OFF * tm, sa, tm
 
 def light_trail(img, L, thresh=110, gain=0.7):
     L = int(L)
@@ -233,12 +246,15 @@ def light_trail(img, L, thresh=110, gain=0.7):
 if "still" in sys.argv[5:]:
     # peça estática para avaliação: sem câmera, sem obturador
     estados = [("repouso", 0.0), ("r_esticado", 0.25), ("olho_esticado", 0.75)]
-    if LUZES: estados += [("vermelha_apagada", 0.36), ("azul_apagada", 0.70)]
+    if LUZES: estados += [("vermelha_falhando", 19 / N), ("azul_falhando", 54 / N)]
     a3s = cv2.GaussianBlur(alpha, (0, 0), 2)[..., None]
     for name, t in estados:
         tm = text_mask(t)[..., None]
         base = lit_bg(t) * (1 - a3s) + photo * a3s
-        f = light_trail(eye_fx(base, t), 55) * (1 - tm) + OFF * tm
+        img = light_trail(eye_fx(base, t), 55)
+        g = luz_gain(img, a3s, t) if LUZES else None
+        if g is not None: img = img * g
+        f = img * (1 - tm) + OFF * tm
         f = f + rng.normal(0, 12, (H, W, 1))
         Image.fromarray(np.clip(f, 0, 255).astype(np.uint8)).save(f"{OUT}_{name}.png")
     print("stills ok"); sys.exit()
@@ -246,10 +262,14 @@ if "still" in sys.argv[5:]:
 acc, frames = None, []
 for kk in range(2 * N):
     k = kk % N; t = k / N
-    f = frame(t)
+    f, sa, tm = frame(t)
     acc = f if acc is None else acc * 0.55 + f * 0.45
     if kk < N: continue
-    o = acc * (1 - 0.12 * ((np.arange(H) + k) % 3 == 0)[:, None, None])
+    o = acc
+    if LUZES:                                   # falhas de luz depois do obturador: cortes secos
+        g = luz_gain(acc, sa, t)
+        if g is not None: o = acc * (g * (1 - tm) + tm)
+    o = o * (1 - 0.12 * ((np.arange(H) + k) % 3 == 0)[:, None, None])
     o = o + rng.normal(0, 12, (H, W, 1))
     frames.append(np.clip(o, 0, 255).astype(np.uint8))
 
