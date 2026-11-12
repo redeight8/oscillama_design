@@ -23,7 +23,8 @@ for a in ARGS:
     if a.startswith("escala="): SC = float(a.split("=")[1])
 MODES = [a for a in ARGS if a in "ABCD" and len(a) == 1] or list("ABCD")
 STILL = "still" in ARGS
-DATA = next((a.split("=")[1] for a in ARGS if a.startswith("data=")), "ponto")   # layout do 26/11 na proposta A
+KERN = float(next((a.split("=")[1] for a in ARGS if a.startswith("kern=")), "0.42"))
+DATA = next((a.split("=")[1] for a in ARGS if a.startswith("data=")), "trama")   # layout do 26/11 na proposta A
 W, H = int(1080 * SC) // 2 * 2, int(1350 * SC) // 2 * 2   # pares (exigência do H.264)
 FPS, T = 12, 9.0
 N = int(FPS * T)
@@ -77,6 +78,77 @@ def shift(img, dx, dy, scale=1.0, border=cv2.BORDER_REFLECT):
 
 M_ = px(92)
 
+# ---------------------------------------------------------------- "26" com a perna do 2 entrelaçada no 6
+def _glyph(f, ch):
+    b = f.getbbox(ch); w, h = b[2] - b[0], b[3] - b[1]
+    g = Image.new("L", (w + 20, h + 20), 0); ImageDraw.Draw(g).text((10 - b[0], 10 - b[1]), ch, font=f, fill=255)
+    return np.asarray(g).astype(np.float32) / 255
+
+def ligature_26(f, kern_frac=0.22, ext_frac=0.45, rise_frac=0.30, gap_frac=0.02, taper=0.18, curve=1.7):
+    """a perna (base) do 2 sai deitada, sobe em curva e atravessa o 6:
+    por cima do lado esquerdo da barriga, por baixo do lado direito. devolve (máscara, largura do par 2+6)"""
+    g2, g6 = _glyph(f, "2"), _glyph(f, "6")
+    Hc = max(g2.shape[0], g6.shape[0])
+    kern = int(g6.shape[1] * kern_frac); ext = int(g6.shape[1] * ext_frac)
+    x6 = g2.shape[1] - kern
+    pair_w = x6 + g6.shape[1]
+    Wc = pair_w + ext + 4
+    m2 = np.zeros((Hc, Wc), np.float32); m6 = np.zeros((Hc, Wc), np.float32)
+    m2[Hc - g2.shape[0]:, :g2.shape[1]] = g2
+    m6[Hc - g6.shape[0]:, x6:x6 + g6.shape[1]] = g6
+    rows = np.where(m2.max(1) > 0.5)[0]; top2, bot2 = rows.min(), rows.max()
+    foot = np.arange(int(bot2 - (bot2 - top2) * 0.13), bot2 + 1)
+    thick, fy = len(foot), foot.mean()
+    xs = np.where(m2[int(fy)] > 0.5)[0]
+    x_start = int(xs.min() + (xs.max() - xs.min()) * 0.45)
+    x_end = pair_w + ext
+    y_end = fy - Hc * rise_frac
+    big = 4                                                  # desenha a perna em 4x para bordas limpas
+    leg = Image.new("L", (Wc * big, Hc * big), 0); dl = ImageDraw.Draw(leg)
+    pts_top, pts_bot = [], []
+    for i in range(121):
+        u = i / 120
+        x = x_start + (x_end - x_start) * u
+        yc = fy + (y_end - fy) * u ** curve
+        th = thick * (1 - (1 - taper) * u ** 0.8)
+        pts_top.append((x * big, (yc - th / 2) * big)); pts_bot.append((x * big, (yc + th / 2) * big))
+    dl.polygon(pts_top + pts_bot[::-1], fill=255)
+    leg = np.asarray(leg.resize((Wc, Hc), Image.LANCZOS)).astype(np.float32) / 255
+    gap = max(2, int(f.size * gap_frac))
+    k = np.ones((2 * gap + 1, 2 * gap + 1), np.uint8)
+    c6 = x6 + g6.shape[1] / 2
+    left = (np.arange(Wc)[None, :] < c6).astype(np.float32)
+    leg_d = cv2.dilate((leg > 0.4).astype(np.uint8), k).astype(np.float32)
+    six_d = cv2.dilate((m6 > 0.4).astype(np.uint8), k).astype(np.float32)
+    m6c = m6 * (1 - leg_d * left)
+    legc = leg * (1 - six_d * (1 - left))
+    return np.maximum(np.maximum(m2, legc), m6c), pair_w
+
+def interlace_26(f, kern_frac=0.42, gap_frac=0.018):
+    """o 2 e o 6 aproximados até as formas originais se cruzarem; em cada cruzamento uma máscara
+    decide quem passa na frente, alternando (2 por cima, 6 por cima, ...), como uma trama.
+    devolve (máscara, largura do par)"""
+    g2, g6 = _glyph(f, "2"), _glyph(f, "6")
+    Hc = max(g2.shape[0], g6.shape[0])
+    x6 = g2.shape[1] - int(g6.shape[1] * kern_frac)
+    Wc = x6 + g6.shape[1]
+    m2 = np.zeros((Hc, Wc), np.float32); m6 = np.zeros((Hc, Wc), np.float32)
+    m2[Hc - g2.shape[0]:, :g2.shape[1]] = g2
+    m6[Hc - g6.shape[0]:, x6:x6 + g6.shape[1]] = g6
+    gap = max(2, int(f.size * gap_frac))
+    k = np.ones((2 * gap + 1, 2 * gap + 1), np.uint8)
+    inter = ((m2 > 0.4) & (m6 > 0.4)).astype(np.uint8)
+    n, lab, st, ce = cv2.connectedComponentsWithStats(inter)
+    comps = sorted([i for i in range(1, n) if st[i, cv2.CC_STAT_AREA] > 4], key=lambda i: ce[i][0])
+    m2d = cv2.dilate((m2 > 0.4).astype(np.uint8), k).astype(np.float32)
+    m6d = cv2.dilate((m6 > 0.4).astype(np.uint8), k).astype(np.float32)
+    kz = np.ones((6 * gap + 1, 6 * gap + 1), np.uint8)
+    for j, i in enumerate(comps):
+        zone = cv2.dilate((lab == i).astype(np.uint8), kz).astype(np.float32)
+        if j % 2 == 0: m6 = m6 * (1 - zone * m2d)      # o 2 passa por cima
+        else:          m2 = m2 * (1 - zone * m6d)      # o 6 passa por cima
+    return np.maximum(m2, m6), Wc
+
 # ================================================================ A · a sala acende
 # zoom de 1,55x: o rosto quase na borda esquerda, as ondas ocupando ~2/3 da peça (recorte direto da foto original)
 A_BOX = (696, 248, 2038, 1926)                        # x0, y0, x1, y1 na foto 11 (proporção 4:5)
@@ -112,6 +184,17 @@ def setup_A():
     elif DATA == "esquerda":            # alinhados pela esquerda
         d.text((left - b26[0], top - b26[1]), "26", font=f, fill=255)
         d.text((left - b11[0], y11 - b11[1]), "11", font=f, fill=255)
+    elif DATA in ("esticado_lig", "trama"):   # "26" entrelaçado + "11" esticado até a largura do par
+        lig, pair_w = ligature_26(f) if DATA == "esticado_lig" else interlace_26(f, KERN)
+        x0d = int(right - lig.shape[1])
+        lm = Image.fromarray((lig * 255).astype(np.uint8))
+        t.paste(255, (x0d, int(top)), lm)
+        h26 = lig.shape[0]
+        y11 = top + h26 + px(46)
+        g = Image.new("L", (w11 + 4, b11[3] - b11[1] + 4), 0)
+        ImageDraw.Draw(g).text((2 - b11[0], 2 - b11[1]), "11", font=f, fill=255)
+        g = g.resize((pair_w + 4, g.size[1]), Image.LANCZOS)
+        t.paste(255, (x0d - 2, int(y11) - 2), g)
     elif DATA == "esticado":            # o "11" esticado na horizontal até a largura do "26"
         d.text((left - b26[0], top - b26[1]), "26", font=f, fill=255)
         g = Image.new("L", (w11 + 4, b11[3] - b11[1] + 4), 0)
