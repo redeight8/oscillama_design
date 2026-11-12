@@ -7,6 +7,7 @@ uso (da raiz do repositório):
   python3 scripts/ficha.py arte/estaticas/ficha onda                 (estática)
   python3 scripts/ficha.py arte/animacoes/03_ficha_3d onda 3d        (animação, sincronizada com capa e contracapa)
 3d: sem figura para recortar, a profundidade vem da luz da imagem (ondas claras = mais perto);
+    o texto fica quase parado e fora do obturador lento, para leitura estável;
     as ondas ondulam devagar; câmera 20x10 px, 10 s, 12 fps, slow shutter, como nos outros cards
 """
 import sys, os, math
@@ -170,7 +171,7 @@ import subprocess
 FPS, N = 12, 120
 CAM = (20, 10)
 DEPTH_BG = (0.3, 1.2)       # profundidade do fundo: escuro -> claro
-DEPTH_TEXT = 1.7
+DEPTH_TEXT = 0.15          # texto quase parado (~3 px): textos longos precisam de leitura estável
 bg = bg_onda() if MODES[0] == "onda" else bg_ausencia()
 lum = cv2.GaussianBlur(bg.mean(2) / 255, (0, 0), 25)
 depth = DEPTH_BG[0] + (DEPTH_BG[1] - DEPTH_BG[0]) * (lum - lum.min()) / (lum.max() - lum.min() + 1e-6)
@@ -194,15 +195,16 @@ def frame(t):
     veil = shift(VEIL, -cx * DEPTH_TEXT, -cy * DEPTH_TEXT, cv2.BORDER_REPLICATE)[..., None]
     f = f * (1 - 0.55 * veil)
     tm = shift(TM, -cx * DEPTH_TEXT, -cy * DEPTH_TEXT)[..., None]
-    return f * (1 - tm) + OFF * tm
+    return f, tm
 
 acc, frames = None, []
 for kk in range(2 * N):
     k = kk % N; t = k / N
-    f = frame(t)
-    acc = f if acc is None else acc * 0.55 + f * 0.45
+    f, tm = frame(t)
+    acc = f if acc is None else acc * 0.55 + f * 0.45      # obturador lento só no fundo
     if kk < N: continue
-    o = acc * (1 - 0.12 * ((np.arange(H) + k) % 3 == 0)[:, None, None])
+    o = acc * (1 - tm) + OFF * tm                           # texto entra depois: sempre nítido
+    o = o * (1 - 0.12 * ((np.arange(H) + k) % 3 == 0)[:, None, None])
     o = o + rng.normal(0, 12, (H, W, 1))
     frames.append(np.clip(o, 0, 255).astype(np.uint8))
 
