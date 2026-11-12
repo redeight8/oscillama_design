@@ -1,5 +1,5 @@
 """oscillama — talhr · ARTE DE LANÇAMENTO (anúncio da data), foto 11 — 4 propostas de revelação
-todas abrem no escuro: as luzes piscam e pegam, como ao entrar numa sala nova. depois:
+todas abrem com as luzes (vermelha e azul) pegando, piscando, como ao entrar numa sala nova — sem ficar preto. depois:
   A · a sala acende   — um "26.11" gigante aparece na parede atrás do Felipe; as ondas da foto passam por cima
   B · sintonia        — a imagem acende fora de sintonia (onda + cores separadas) e vai assentando até entrar no ar
   C · remontagem      — a imagem acende desmontada em tiras espalhadas que deslizam e se remontam
@@ -37,14 +37,28 @@ def crop45(im):
 photo = np.asarray(crop45(Image.open(os.path.join(RAIZ, "11.png")).convert("RGB"))).astype(np.float32)
 alpha = np.asarray(crop45(Image.open(os.path.join(RAIZ, "assets", "mascara_11.png")).convert("L"))).astype(np.float32) / 255
 
-# ---------------------------------------------------------------- luz: pisca e pega no início, corta no fim
-FLICK = [0, 0, 0, 0.7, 0.05, 0, 0, 0.9, 0.15, 0, 1.0, 0.4, 1.0, 0.75, 1.0]
-def luz(k):
-    if k < len(FLICK): return FLICK[k]
-    if k >= N - 3: return 0.0                     # corta no fim: o loop volta para o escuro
-    if k == N - 4: return 0.25
-    return 1.0
-T_ON = len(FLICK) / FPS                            # ~1,25 s: a partir daqui a sala está acesa
+# ---------------------------------------------------------------- luzes: entrar na sala
+# como o teste do carrossel: a luz vermelha e a azul pegam cada uma no seu tempo, piscando.
+# "apagada" não é preto: o fundo fica em ~25% e o Felipe em ~60% da luz daquela cor.
+LUZ_BASE, SUJ_AMT, LOW = 0.10, 0.5, 0.15
+INTRO_R = [LOW, LOW, LOW, LOW, 0.85, 0.2, LOW, LOW, 1.0, 0.35, LOW, 1.0, 0.6, 1, 1, 1, 1, 1]
+INTRO_B = [LOW, LOW, LOW, LOW, LOW, LOW, 0.75, 0.1, LOW, LOW, 1.0, 0.4, 1.0, 0.8, 1, 1, 1, 1]
+OUTRO = [1.0, 0.6, 0.25, LOW]                             # no fim as luzes baixam (sem apagar) e o loop recomeça
+def luzes(k):
+    if k < len(INTRO_R): return INTRO_R[k], INTRO_B[k]
+    j = k - (N - len(OUTRO))
+    if j >= 0: return OUTRO[j], OUTRO[j]
+    return 1.0, 1.0
+T_ON = len(INTRO_R) / FPS                                  # 1,5 s: a partir daqui a sala está acesa
+
+def luz_gain(img, sa, r, b):
+    if r == 1 and b == 1: return None
+    sm = cv2.GaussianBlur(img, (0, 0), 25 * SC)
+    wr = (sm[..., 0] / (sm[..., 0] + sm[..., 2] + 1e-3))[..., None]
+    wb = 1 - wr
+    g_bg = LUZ_BASE + (1 - LUZ_BASE) * (wr * r + wb * b)
+    g_sj = 1 - SUJ_AMT * (wr * (1 - r) + wb * (1 - b))
+    return g_bg * (1 - sa) + g_sj * sa
 
 def ease(u): u = min(1, max(0, u)); return 1 - (1 - u) ** 3
 def smooth(u): u = min(1, max(0, u)); return u * u * (3 - 2 * u)
@@ -112,12 +126,10 @@ def setup_A():
     elif DATA == "esquerda":            # alinhados pela esquerda
         d.text((left - b26[0], top - b26[1]), "26", font=f, fill=255)
         d.text((left - b11[0], y11 - b11[1]), "11", font=f, fill=255)
-    elif DATA == "esticado":            # o "11" esticado na horizontal até a largura do "26"
+    elif DATA == "esticado":            # o "11" esticado na horizontal até a largura do "26" (anima no tempo)
         d.text((left - b26[0], top - b26[1]), "26", font=f, fill=255)
-        g = Image.new("L", (w11 + 4, b11[3] - b11[1] + 4), 0)
-        ImageDraw.Draw(g).text((2 - b11[0], 2 - b11[1]), "11", font=f, fill=255)
-        g = g.resize((w26 + 4, g.size[1]), Image.LANCZOS)
-        t.paste(255, (int(left) - 2, int(y11) - 2), g)
+        g11 = Image.new("L", (w11 + 4, b11[3] - b11[1] + 4), 0)
+        ImageDraw.Draw(g11).text((2 - b11[0], 2 - b11[1]), "11", font=f, fill=255)
     else:                               # "espacado": os dois 1 nas bordas do bloco
         d.text((left - b26[0], top - b26[1]), "26", font=f, fill=255)
         b1 = f.getbbox("1")
@@ -138,16 +150,31 @@ def setup_A():
     lt = lettering(px(400))
     front = paste(front, lt, M_, H - px(120) - lt.shape[0])
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
-    return dict(bg=bg, ph=ph, al=al, date=date, info=info, front=front, yy=yy, xx=xx)
+    S = dict(bg=bg, ph=ph, al=al, date=date, info=info, front=front, yy=yy, xx=xx)
+    if DATA == "esticado":
+        S.update(g11=g11, w11=w11, w26=w26, left=int(left), y11=int(y11))
+    # região das ondas (à direita do rosto), onde a distorção da foto flui
+    S["wave_ramp"] = (np.clip((xx / W - 0.33) / 0.30, 0, 1) ** 1.2)
+    return S
 
-def warp_date(S, t):
+def date_mask(S, t):
+    """o "11" nasce com a largura natural e estica até a do "26" depois que a sala acende; volta no fim"""
+    if "g11" not in S: return S["date"]
+    e = smooth((t - T_ON - 0.9) / 1.8) * (1 - smooth((t - (T - 1.1)) / 0.7))
+    wid = int(S["w11"] + (S["w26"] - S["w11"]) * e) + 4
+    g = np.asarray(S["g11"].resize((wid, S["g11"].size[1]), Image.LANCZOS)).astype(np.float32) / 255
+    m = S["date"].copy()
+    return paste(m, g, S["left"] - 2, S["y11"] - 2)
+
+def warp_date(S, t, m=None):
     """as ondas modulam os números: deslocamento horizontal que cresce para a direita, como as ondas da foto"""
     yy, xx = S["yy"], S["xx"]
+    m = S["date"] if m is None else m
     ramp = np.clip((xx / W - 0.35) / 0.65, 0, 1) ** 1.3
     ph = 2 * math.pi * t / T
     dx = px(22) * ramp * (np.sin(2 * np.pi * yy / px(190) + ph * 2 + xx / px(300))
                           + 0.25 * np.sin(2 * np.pi * yy / px(61) - ph * 3))
-    return cv2.remap(S["date"], (xx + dx).astype(np.float32), yy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+    return cv2.remap(m, (xx + dx).astype(np.float32), yy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
 
 def frame_A(S, k):
     t = k / FPS
@@ -156,10 +183,15 @@ def frame_A(S, k):
     cx = px(14) * math.sin(2 * math.pi * t / T); cy = px(6) * math.cos(2 * math.pi * t / T)
     sc = 1.02 + 0.04 * push
     bg = shift(S["bg"], -cx * 0.3, -cy * 0.3, sc - 0.02)
-    dmask = np.maximum(warp_date(S, t), S["info"])
+    dmask = np.maximum(warp_date(S, t, date_mask(S, t)), S["info"])
     dm = shift(dmask, -cx * 0.6, -cy * 0.6, sc - 0.01, cv2.BORDER_CONSTANT)[..., None] * rev * 0.94
     sj = shift(S["ph"], -cx, -cy, sc); sa = shift(S["al"], -cx, -cy, sc)[..., None]
     f = bg * (1 - sa) + sj * sa
+    # as ondas da foto fluem: deslocamento que corre na região à direita do rosto (2 ciclos por loop)
+    ph = 2 * math.pi * t / T
+    yy, xx = S["yy"], S["xx"]
+    dxw = px(16) * S["wave_ramp"] * (np.sin(2 * np.pi * yy / px(170) + ph * 2) + 0.4 * np.sin(2 * np.pi * yy / px(57) - ph * 4))
+    f = cv2.remap(f, (xx + dxw).astype(np.float32), yy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
     # a data fica na parede, mas as ondas passam através dela (onde há figura, ela fica a 50%)
     de = dm * (1 - 0.5 * sa)
     tf = smooth((t - T_ON - 1.4) / 0.8)
@@ -172,6 +204,7 @@ def frame_A(S, k):
     f = f * (1 - trail) + OFF * trail
     f = f * (1 - de) + OFF * de
     f = f * (1 - tm) + OFF * tm
+    S["_sa"], S["_tm"] = sa, np.maximum(de, tm)
     return light_trail(f, px(55))
 
 # ================================================================ B · sintonia
@@ -201,6 +234,7 @@ def frame_B(S, k):
     dx = A * (np.sin(2 * np.pi * y / px(210) + t * 9) + 0.45 * np.sin(2 * np.pi * y / px(47) - t * 17))
     img = photo * (1 - 0.45 * S["veil"])
     tm = S["text"][..., None] * smooth((t - T_ON - 0.2) / 0.6)
+    S["_sa"], S["_tm"] = alpha[..., None], tm
     img = img * (1 - tm) + OFF * tm                      # o texto também está fora de sintonia
     out = np.empty_like(img)
     split = A * 0.35
@@ -297,7 +331,9 @@ for mode in MODES:
         f = FRAME[mode](S, k)
         acc = f if acc is None else acc * 0.5 + f * 0.5
         if kk < 6: continue
-        o = acc * luz(k)                                  # a luz entra depois do obturador: cortes secos
+        r_, b_ = luzes(k)                                 # as luzes entram depois do obturador: cortes secos
+        g = luz_gain(acc, S.get("_sa", alpha[..., None]), r_, b_)
+        o = acc if g is None else acc * (g * (1 - S.get("_tm", 0)) + S.get("_tm", 0))
         o = o * (1 - 0.12 * ((np.arange(H) + k) % 3 == 0)[:, None, None])
         o = o + rng.normal(0, 12, (H, W, 1))
         frames.append(np.clip(o, 0, 255).astype(np.uint8))
