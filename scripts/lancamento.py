@@ -93,17 +93,24 @@ def setup_A():
     # data: "26" / "11" na Instrument Serif, à direita, dentro das ondas
     t, d = canvas()
     f = ImageFont.truetype(SERIF, px(440))
-    b26, b11 = f.getbbox("26"), f.getbbox("11")
-    h26 = b26[3] - b26[1]
+    b26 = f.getbbox("26")
+    w26, h26 = b26[2] - b26[0], b26[3] - b26[1]
+    right = W - M_
+    left = right - w26
     top = px(360)
-    d.text((W - M_ - b26[2], top - b26[1]), "26", font=f, fill=255)
+    d.text((left - b26[0], top - b26[1]), "26", font=f, fill=255)
+    # "11" com a mesma largura do "26": o primeiro 1 encosta na esquerda do bloco, o segundo na direita
     y11 = top + h26 + px(46)
-    d.text((W - M_ - b11[2], y11 - b11[1]), "11", font=f, fill=255)
+    b1 = f.getbbox("1")
+    d.text((left - b1[0], y11 - b1[1]), "1", font=f, fill=255)
+    d.text((right - b1[2], y11 - b1[1]), "1", font=f, fill=255)
     date = arr(t)
-    bottom = y11 + (b11[3] - b11[1])
-    # a informação colada na data (não deforma)
+    bottom = y11 + (b1[3] - b1[1])
+    # a informação colada na data (não deforma), em duas linhas alinhadas à direita
     t, d = canvas()
-    d.text((W - M_, bottom + px(34)), "em todas as plataformas digitais", font=ImageFont.truetype(MONO_M, px(20)), fill=250, anchor="ra")
+    fi = ImageFont.truetype(MONO_M, px(20))
+    d.text((right, bottom + px(40)), "em todas as", font=fi, fill=250, anchor="ra")
+    d.text((right, bottom + px(66)), "plataformas digitais", font=fi, fill=250, anchor="ra")
     info = arr(t)
     # textos da frente
     t, d = canvas()
@@ -136,11 +143,17 @@ def frame_A(S, k):
     f = bg * (1 - sa) + sj * sa
     # a data fica na parede, mas as ondas passam através dela (onde há figura, ela fica a 50%)
     de = dm * (1 - 0.5 * sa)
-    f = f * (1 - de) + OFF * de
-    f = light_trail(f, px(55))
     tf = smooth((t - T_ON - 1.4) / 0.8)
     tm = shift(S["front"], -cx * 1.4, -cy * 1.4, 1.0, cv2.BORDER_CONSTANT)[..., None] * tf
-    return f * (1 - tm) + OFF * tm
+    # o rastro da B, reforçado só no texto: um borrão vertical para baixo, por trás das letras
+    L = px(60)
+    allm = np.maximum(de[..., 0], tm[..., 0])
+    c = np.cumsum(allm, axis=0); sh = np.roll(c, L, axis=0); sh[:L] = 0
+    trail = ((c - sh) / L)[..., None] * 0.55
+    f = f * (1 - trail) + OFF * trail
+    f = f * (1 - de) + OFF * de
+    f = f * (1 - tm) + OFF * tm
+    return light_trail(f, px(55))
 
 # ================================================================ B · sintonia
 def setup_B():
