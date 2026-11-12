@@ -261,14 +261,40 @@ def setup_B():
         strips.append((yy0, min(H, yy0 + h), rr.normal(0, px(110)), rr.uniform(0, 6.28))); yy0 += h
     return dict(text=m, veil=veil, bg=bg, strips=strips)
 
-# cada camada tem uma distorção de NATUREZA própria, e elas se resolvem do fundo para a frente:
-#   fundo  — desfocado e ondulando na vertical (líquido), entra em foco: a sala aparece
-#   felipe — fatiado em tiras deslocadas que deslizam até se remontar: a figura se forma
-#   texto  — sintonia horizontal com as cores separadas: o sinal entra no ar
+# distorção LÍQUIDA, no caráter da própria foto 11: ondas curvas (variam em x e em y), com um leve
+# arrasto do pixel na direção da onda. cada camada tem escala, velocidade e tempo próprios, e elas se
+# resolvem do fundo para a frente:
+#   fundo  — ondas largas e lentas, saindo do desfoque para o foco
+#   felipe — a distorção da foto cobre a figura inteira e RECUA para a direita, até ficar só onde ela
+#            existe na foto original (e continua fluindo ali, devagar)
+#   texto  — ondas finas e rápidas; é a última a assentar e fica limpa
 YY = None
 def resolve(t, t0, tau):
     """1 = distorção total; a partir de t0 decai com constante tau"""
     return 1.0 if t < t0 else math.exp(-(t - t0) / tau)
+
+def liquid(t, ly, lx, w, p):
+    """campo de deslocamento ondulado e curvo (sem linhas retas), normalizado (~±1)"""
+    y, x = YY
+    dx = (np.sin(2 * np.pi * y / px(ly) + 1.8 * np.sin(2 * np.pi * x / px(lx) + w * t + p) + 0.7 * w * t + p * 1.7)
+          + 0.35 * np.sin(2 * np.pi * y / px(ly * 0.37) + 1.2 * np.sin(2 * np.pi * x / px(lx * 0.6) - 1.3 * w * t + p * 2.3) - 1.6 * w * t))
+    dy = 0.2 * np.sin(2 * np.pi * x / px(lx * 0.8) + 1.5 * np.sin(2 * np.pi * y / px(ly) + p * 0.7) + 0.5 * w * t)
+    return dx.astype(np.float32), dy.astype(np.float32)
+
+def warp_liquid(img, dx, dy, chroma=0.0, border=cv2.BORDER_REFLECT):
+    """aplica o campo com um leve arrasto (média de 3 amostras ao longo da onda) e cores que seguem a curva"""
+    y, x = YY
+    def samp(im, k):
+        acc = 0
+        for f in (0.75, 1.0, 1.2):
+            acc = acc + cv2.remap(im, x + dx * f * k, y + dy * f * k, cv2.INTER_LINEAR, borderMode=border)
+        return acc / 3
+    if img.ndim == 2 or chroma == 0:
+        return samp(img, 1.0)
+    out = np.empty_like(img)
+    for c, k in ((0, 1 + chroma), (1, 1.0), (2, 1 - chroma)):
+        out[..., c] = samp(np.ascontiguousarray(img[..., c]), k)
+    return out
 
 def frame_B(S, k):
     global YY
@@ -278,43 +304,33 @@ def frame_B(S, k):
     z = 1 - smooth(t / (T - 0.4))                         # zoom out 3D ao longo de todo o vídeo
     s_bg, s_sj, s_tx = 1 + 0.07 * z, 1 + 0.13 * z, 1 + 0.20 * z
     t0 = T_ON * 0.45
-    # fundo
-    eb = resolve(t, t0, 0.9)
-    bg = S["bg"]
-    if eb > 0.01:
-        dy = px(46) * eb * np.sin(2 * np.pi * x / px(320) + t * 3.2) * (0.6 + 0.4 * np.sin(2 * np.pi * y / px(500) + t))
-        bg = cv2.remap(bg, x, (y + dy).astype(np.float32), cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
-        sig = px(22) * eb
-        if sig > 0.6: bg = cv2.GaussianBlur(bg, (0, 0), sig)
+    # fundo: ondas largas, do desfoque ao foco; fica um respiro mínimo de onda
+    eb = resolve(t, t0, 1.0)
+    dx, dy = liquid(t, 300, 520, 1.4, 0.0)
+    ab = px(70) * (0.1 + 0.9 * eb)
+    bg = warp_liquid(S["bg"], dx * ab, dy * ab, chroma=0.25 * eb)
+    sig = px(20) * eb
+    if sig > 0.6: bg = cv2.GaussianBlur(bg, (0, 0), sig)
     bg = shift(bg, 0, 0, s_bg)
-    # Felipe
-    es = resolve(t, t0 + 0.6, 0.75)
-    sj, sa = photo, alpha
-    if es > 0.01:
-        sj = photo.copy(); sa = alpha.copy()
-        for (y0, y1, amp, ph) in S["strips"]:
-            d = int(amp * es * (0.8 + 0.2 * math.sin(t * 6 + ph)))
-            if d:
-                sj[y0:y1] = np.roll(photo[y0:y1], d, 1); sa[y0:y1] = np.roll(alpha[y0:y1], d, 1)
-        sp = int(px(14) * es)
-        if sp:
-            sj = sj.copy(); sj[..., 0] = np.roll(sj[..., 0], sp, 1); sj[..., 2] = np.roll(sj[..., 2], -sp, 1)
+    # Felipe: a distorção recua da esquerda para a direita, até a região original das ondas
+    es = resolve(t, t0 + 0.4, 1.1)
+    edge = -0.35 + (0.55 + 0.35) * (1 - es)               # de "tudo coberto" até x≈55% da largura
+    ramp = np.clip((x / W - edge) / 0.28, 0, 1) ** 1.3
+    dx, dy = liquid(t, 180, 330, 2.2, 1.3)
+    amp = px(85) * ramp * (0.35 + 0.65 * es)
+    sj = warp_liquid(photo, dx * amp, dy * amp, chroma=0.3 * es + 0.08)
+    sa = warp_liquid(alpha, dx * amp, dy * amp)
     sj = shift(sj, 0, 0, s_sj); sa = shift(sa, 0, 0, s_sj)[..., None]
     img = (bg * (1 - sa) + sj * sa) * (1 - 0.45 * S["veil"])
-    # texto
-    et = resolve(t, t0 + 1.3, 0.6)
+    # texto: ondas finas e rápidas, assenta por último e fica limpo
+    et = resolve(t, t0 + 1.2, 0.55)
     tm = S["text"]
     if et > 0.01:
-        A = px(110) * et * (0.6 + 0.4 * math.cos(t * 7))
-        dx = A * (np.sin(2 * np.pi * y / px(120) + t * 15) + 0.45 * np.sin(2 * np.pi * y / px(33) - t * 28))
-        tm = cv2.remap(tm, (x + dx).astype(np.float32), y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+        dx, dy = liquid(t, 110, 210, 3.5, 2.4)
+        at = px(70) * et
+        tm = warp_liquid(tm, dx * at, dy * at, border=cv2.BORDER_CONSTANT)
     tm = shift(tm, 0, 0, s_tx, cv2.BORDER_CONSTANT)[..., None] * smooth((t - T_ON - 0.2) / 0.6) * saida(t)
     S["_sa"], S["_tm"] = sa, tm
-    if et > 0.01:                                          # o texto ainda fora de sintonia: cores separadas
-        sp = int(px(10) * et)
-        tr, tb = np.roll(tm, sp, 1), np.roll(tm, -sp, 1)
-        img[..., 0:1] = img[..., 0:1] * (1 - tr) + OFF[0] * tr
-        img[..., 2:3] = img[..., 2:3] * (1 - tb) + OFF[2] * tb
     img = img * (1 - tm) + OFF * tm
     return light_trail(img, px(55))
 
