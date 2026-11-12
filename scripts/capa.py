@@ -22,6 +22,7 @@ CAM = (20, 10)                  # amplitude da câmera (px) em x, y
 DEPTH = {"bg": 0.35, "subj": 1.0, "text": 1.7}
 MONO = os.path.join(FONTES, "JetBrainsMono-Regular.ttf")
 MONO_L = os.path.join(FONTES, "JetBrainsMono-Light.ttf")
+MONO_M = os.path.join(FONTES, "JetBrainsMono-Medium.ttf")   # legibilidade: textos pequenos em Medium
 OFF = np.array([236, 228, 232], np.float32)
 rng = np.random.default_rng(4)
 
@@ -92,48 +93,29 @@ ARM_TOP = yb - mh + int(arm.min())
 def f_(path, size): return ImageFont.truetype(path, size)
 
 def info_mask():
-    # cada informação aparece UMA vez:
-    # talhr · oscillama · passado/presente/futuro · 26.11 | lançamento em todas as plataformas digitais
+    # cada informação aparece UMA vez (versão para o dia do lançamento, sem data):
+    # talhr · oscillama · passado/presente/futuro · disponível em todas as plataformas digitais
     # · gêneros · laboratório de criação sonora
     t = Image.new("L", (W, H), 0); d = ImageDraw.Draw(t)
     M = 52
-    d.text((M, 50), "oscillama", font=f_(MONO, 18), fill=255, anchor="la")
+    d.text((M, 50), "oscillama", font=f_(MONO_M, 19), fill=255, anchor="la")
     lx0, lx1 = x0 + cut + 6, W - M - 40
     for i, w in enumerate(["passado", "presente", "futuro"]):
         x = lx0 + (lx1 - lx0) * i / 2
-        d.text((x, ARM_TOP - 24), w, font=f_(MONO, 12), fill=170, anchor=["ls", "ms", "rs"][i])
-        d.line([(x, ARM_TOP - 19), (x, ARM_TOP - 13)], fill=150, width=1)
-    # base: 26.11 | lançamento em todas as / plataformas digitais — mesma altura
-    fl = f_(MONO, 15)
-    top = yb + 30
-    l1 = ("lançamento em todas as", top)
-    l2 = ("plataformas digitais", top + 22)
-    bx_top = top + fl.getbbox(l1[0], anchor="la")[1]
-    bx_bot = l2[1] + fl.getbbox(l2[0], anchor="la")[3]
-    hb = bx_bot - bx_top                                   # altura do bloco de texto
-    size = 20
-    while True:                                            # corpo da data com a mesma altura
-        bb = f_(MONO_L, size + 1).getbbox("26.11", anchor="la")
-        if bb[3] - bb[1] > hb: break
-        size += 1
-    fd = f_(MONO_L, size); bb = fd.getbbox("26.11", anchor="la")
-    dx = x0 + 8
-    d.text((dx - bb[0], bx_top - bb[1]), "26.11", font=fd, fill=255, anchor="la")
-    lx = dx + (bb[2] - bb[0]) + 18
-    d.line([(lx, bx_top), (lx, bx_bot)], fill=215, width=1)
-    for txt, y in (l1, l2):
-        d.text((lx + 18, y), txt, font=fl, fill=215, anchor="la")
-    print(f"data {size}px; bloco {hb}px de altura")
+        d.text((x, ARM_TOP - 24), w, font=f_(MONO_M, 13), fill=200, anchor=["ls", "ms", "rs"][i])
+        d.line([(x, ARM_TOP - 19), (x, ARM_TOP - 13)], fill=170, width=1)
+    # base: disponível em todas as plataformas digitais
+    d.text((x0 + 8, yb + 32), "disponível em todas as plataformas digitais", font=f_(MONO_M, 17), fill=240, anchor="la")
     # frase vertical: lida de baixo para cima, centralizada entre a esfera azul e o rastro do 'r'
     SPHERE_BOTTOM = round(zoom_y(350))      # a esfera sobe com o zoom
     frase = "ambient / idm / house / techno  ·  laboratório de criação sonora"
-    fv = f_(MONO, 11)
+    fv = f_(MONO_M, 12)
     L = int(fv.getlength(frase)) + 4
-    v = Image.new("L", (L, 20), 0)
-    ImageDraw.Draw(v).text((L // 2, 10), frase, font=fv, fill=165, anchor="mm")
+    v = Image.new("L", (L, 22), 0)
+    ImageDraw.Draw(v).text((L // 2, 11), frase, font=fv, fill=195, anchor="mm")
     v = v.rotate(90, expand=True)
     cyv = (SPHERE_BOTTOM + ARM_TOP - 30) / 2
-    t.paste(v, (W - 44, int(cyv - L / 2)), v)
+    t.paste(v, (W - 46, int(cyv - L / 2)), v)
     print(f"frase vertical: {int(cyv - L/2)}..{int(cyv + L/2)} (centro {cyv:.0f}); espaço {SPHERE_BOTTOM}..{ARM_TOP}")
     return np.asarray(t).astype(np.float32) / 255
 INFO = info_mask()

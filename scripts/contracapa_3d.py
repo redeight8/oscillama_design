@@ -16,7 +16,7 @@ W, H, FPS, N = 1080, 1350, 12, 120
 CAM = (20, 10)
 DEPTH = {"bg": 0.35, "subj": 1.0, "text": 1.7}
 INT = 0.85
-MONO_L = os.path.join(FONTES, "JetBrainsMono-Light.ttf")
+MONO_L = os.path.join(FONTES, "JetBrainsMono-Regular.ttf")   # legibilidade: blocos em Regular (antes Light)
 OFF = np.array([236, 228, 232], np.float32)
 rng = np.random.default_rng(4)
 
@@ -95,11 +95,10 @@ XS = np.arange(W)[None, :]
 
 P1 = ("“talhr” parte de uma expressão informal e popular, funcionando como uma resposta "
       "que habita passado, presente e futuro.")
-P2_LINES = ["no intervalo entre osciladores e samples",
-            "recompostos em grãos, o ep toma forma:",
-            "o primeiro registro do laboratório",
-            "sonoro de oscillama."]
-CONCLUSAO = "em 26.11, talhr chega ao presente."
+P2_LINES = ["no intervalo entre osciladores e samples,",
+            "o ep toma forma: o primeiro registro",
+            "do laboratório sonoro de oscillama."]
+CONCLUSAO = "hoje, talhr chega ao presente."
 
 def static_text():
     t = Image.new("L", (W, H), 0); d = ImageDraw.Draw(t)

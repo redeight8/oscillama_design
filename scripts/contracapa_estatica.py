@@ -13,7 +13,7 @@ PHOTO, MASK, LET, OUT = sys.argv[1:5]
 MODES = sys.argv[5:] or ["onda", "esticar", "graos"]
 INT = 0.85   # intensidade máxima do efeito de fundo (1.0 = versão anterior)
 W, H = 1080, 1350
-MONO_L = os.path.join(FONTES, "JetBrainsMono-Light.ttf")
+MONO_L = os.path.join(FONTES, "JetBrainsMono-Regular.ttf")   # legibilidade: blocos em Regular (antes Light)
 OFF = np.array([236, 228, 232], np.float32)
 
 def crop45(im):
@@ -91,11 +91,10 @@ band = (xs < lens[:, None]) * col[:, None] * np.clip(0.35 * (1 - xs / lens[:, No
 P1 = ("\u201ctalhr\u201d parte de uma expressão informal e popular, funcionando como uma resposta "
       "que habita passado, presente e futuro.")
 # quebras manuais: a pausa principal cai nos dois-pontos, sem palavra órfã
-P2_LINES = ["no intervalo entre osciladores e samples",
-            "recompostos em grãos, o ep toma forma:",
-            "o primeiro registro do laboratório",
-            "sonoro de oscillama."]
-CONCLUSAO = "em 26.11, talhr chega ao presente."
+P2_LINES = ["no intervalo entre osciladores e samples,",
+            "o ep toma forma: o primeiro registro",
+            "do laboratório sonoro de oscillama."]
+CONCLUSAO = "hoje, talhr chega ao presente."
 
 ARM_TOP = band_top + int(np.where(col > 0.4)[0].min())
 ARM_BOT = band_top + int(np.where(col > 0.4)[0].max())

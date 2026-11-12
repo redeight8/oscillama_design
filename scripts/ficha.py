@@ -18,6 +18,7 @@ RAIZ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 FONTES = os.path.join(RAIZ, "fontes")
 MONO = os.path.join(FONTES, "JetBrainsMono-Regular.ttf")
 MONO_L = os.path.join(FONTES, "JetBrainsMono-Light.ttf")
+MONO_M = os.path.join(FONTES, "JetBrainsMono-Medium.ttf")
 OUT = sys.argv[1]
 ANIM = "3d" in sys.argv[2:]
 MODES = [m for m in sys.argv[2:] if m != "3d"] or ["onda", "ausencia"]
@@ -111,11 +112,11 @@ def text_layers():
     lt = Image.open(os.path.join(RAIZ, "assets", "lettering_talhr.png"))
     lt = lt.resize((150, int(lt.size[1] * 150 / lt.size[0])), Image.LANCZOS)
     t.paste(255, (M, MT), lt)
-    d.text((W - M, MT + 6), "ficha técnica", font=ImageFont.truetype(MONO, 15), fill=230, anchor="ra")
+    d.text((W - M, MT + 6), "ficha técnica", font=ImageFont.truetype(MONO_M, 15), fill=230, anchor="ra")
 
-    f_sec = ImageFont.truetype(MONO, 13)
-    f_role = ImageFont.truetype(MONO_L, 17)
-    f_name = ImageFont.truetype(MONO, 17)
+    f_sec = ImageFont.truetype(MONO_M, 13)     # legibilidade: pesos um grau acima
+    f_role = ImageFont.truetype(MONO, 17)
+    f_name = ImageFont.truetype(MONO_M, 17)
     COL1, COL2, RIGHT = M, M + 418, W - M
     LEAD = 25
     # mede a altura total para ancorar o bloco embaixo
