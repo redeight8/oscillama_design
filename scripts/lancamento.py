@@ -296,40 +296,72 @@ def warp_liquid(img, dx, dy, chroma=0.0, border=cv2.BORDER_REFLECT):
         out[..., c] = samp(np.ascontiguousarray(img[..., c]), k)
     return out
 
+def glitch_strips(img, strips, e, t, frac=0.35, chroma_px=0):
+    """o glitch reto, só numa parte das tiras (frac), deslocadas por cima da onda"""
+    if e < 0.02: return img
+    out = img.copy()
+    for (y0, y1, amp, ph) in strips:
+        if (ph / 6.28) > frac: continue                   # só ~frac das tiras participam
+        d = int(amp * e * (0.8 + 0.2 * math.sin(t * 6 + ph)))
+        if d: out[y0:y1] = np.roll(img[y0:y1], d, 1)
+    if chroma_px and out.ndim == 3:
+        sp = int(chroma_px * e)
+        if sp: out[..., 0] = np.roll(out[..., 0], sp, 1); out[..., 2] = np.roll(out[..., 2], -sp, 1)
+    return out
+
+# câmera: deslocamento lateral + zoom out, com paralaxe por camada (o que dá a sensação de 3D)
+CAM_B = dict(x0=px(46), x1=-px(46), y0=px(16), y1=-px(12))
+PARALAXE = {"fundo": 0.25, "felipe": 1.0, "texto": 1.7}
+ZOOM_B = {"fundo": 0.05, "felipe": 0.16, "texto": 0.28}
+
+def shift_at(img, dx, dy, scale, cx, cy, border=cv2.BORDER_REFLECT):
+    """escala em torno de (cx, cy) e desloca"""
+    M = np.float32([[scale, 0, dx + (1 - scale) * cx], [0, scale, dy + (1 - scale) * cy]])
+    return cv2.warpAffine(img, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=border)
+
 def frame_B(S, k):
     global YY
     if YY is None: YY = np.mgrid[0:H, 0:W].astype(np.float32)
     y, x = YY
     t = k / FPS
-    z = 1 - smooth(t / (T - 0.4))                         # zoom out 3D ao longo de todo o vídeo
-    s_bg, s_sj, s_tx = 1 + 0.07 * z, 1 + 0.13 * z, 1 + 0.20 * z
+    u = smooth(t / (T - 0.4)); z = 1 - u
+    camx = CAM_B["x0"] + (CAM_B["x1"] - CAM_B["x0"]) * u
+    camy = CAM_B["y0"] + (CAM_B["y1"] - CAM_B["y0"]) * u
+    FACE = (W * 0.42, H * 0.30)                           # o Felipe abre a partir do rosto
     t0 = T_ON * 0.45
-    # fundo: ondas largas, do desfoque ao foco; fica um respiro mínimo de onda
+    # fundo: onda líquida + algumas tiras retas; do desfoque ao foco (termina levemente desfocado: profundidade)
     eb = resolve(t, t0, 1.0)
     dx, dy = liquid(t, 300, 520, 1.4, 0.0)
     ab = px(70) * (0.1 + 0.9 * eb)
     bg = warp_liquid(S["bg"], dx * ab, dy * ab, chroma=0.25 * eb)
-    sig = px(20) * eb
-    if sig > 0.6: bg = cv2.GaussianBlur(bg, (0, 0), sig)
-    bg = shift(bg, 0, 0, s_bg)
-    # Felipe: a distorção recua da esquerda para a direita, até a região original das ondas
+    bg = glitch_strips(bg, S["strips"], resolve(t, t0, 0.5), t, frac=0.25)
+    bg = cv2.GaussianBlur(bg, (0, 0), px(2.2) + px(20) * eb)
+    bg = shift_at(bg, camx * PARALAXE["fundo"], camy * PARALAXE["fundo"], 1 + ZOOM_B["fundo"] * z, W / 2, H / 2)
+    # Felipe: a distorção líquida recua para a direita; o glitch reto corta por cima e some antes
     es = resolve(t, t0 + 0.4, 1.1)
-    edge = -0.35 + (0.55 + 0.35) * (1 - es)               # de "tudo coberto" até x≈55% da largura
+    edge = -0.35 + (0.55 + 0.35) * (1 - es)
     ramp = np.clip((x / W - edge) / 0.28, 0, 1) ** 1.3
     dx, dy = liquid(t, 180, 330, 2.2, 1.3)
     amp = px(85) * ramp * (0.35 + 0.65 * es)
     sj = warp_liquid(photo, dx * amp, dy * amp, chroma=0.3 * es + 0.08)
     sa = warp_liquid(alpha, dx * amp, dy * amp)
-    sj = shift(sj, 0, 0, s_sj); sa = shift(sa, 0, 0, s_sj)[..., None]
+    eg = resolve(t, t0 + 0.2, 0.6)
+    sj = glitch_strips(sj, S["strips"], eg, t, frac=0.35, chroma_px=px(12))
+    sa = glitch_strips(sa, S["strips"], eg, t, frac=0.35)
+    pf = PARALAXE["felipe"]; zf = 1 + ZOOM_B["felipe"] * z
+    sj = shift_at(sj, camx * pf, camy * pf, zf, *FACE); sa = shift_at(sa, camx * pf, camy * pf, zf, *FACE)[..., None]
     img = (bg * (1 - sa) + sj * sa) * (1 - 0.45 * S["veil"])
-    # texto: ondas finas e rápidas, assenta por último e fica limpo
+    # texto: onda fina + glitch, assenta por último e fica limpo
     et = resolve(t, t0 + 1.2, 0.55)
     tm = S["text"]
     if et > 0.01:
         dx, dy = liquid(t, 110, 210, 3.5, 2.4)
         at = px(70) * et
         tm = warp_liquid(tm, dx * at, dy * at, border=cv2.BORDER_CONSTANT)
-    tm = shift(tm, 0, 0, s_tx, cv2.BORDER_CONSTANT)[..., None] * smooth((t - T_ON - 0.2) / 0.6) * saida(t)
+        tm = glitch_strips(tm, S["strips"], resolve(t, t0 + 1.2, 0.35), t, frac=0.4)
+    pt = PARALAXE["texto"]
+    tm = shift_at(tm, camx * pt, camy * pt, 1 + ZOOM_B["texto"] * z, W / 2, H * 0.72, cv2.BORDER_CONSTANT)[..., None]
+    tm = tm * smooth((t - T_ON - 0.2) / 0.6) * saida(t)
     S["_sa"], S["_tm"] = sa, tm
     img = img * (1 - tm) + OFF * tm
     return light_trail(img, px(55))
