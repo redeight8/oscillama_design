@@ -459,7 +459,7 @@ FRAME = {"A": frame_A, "B": frame_B, "C": frame_C, "D": frame_D}
 for mode in MODES:
     S = SETUP[mode]()
     if STILL:
-        k = int(7.4 * FPS)
+        k = int(float(next((a.split("=")[1] for a in ARGS if a.startswith("t=")), "7.4")) * FPS)
         f = FRAME[mode](S, k) + np.random.default_rng(4).normal(0, 12, (H, W, 1))
         Image.fromarray(np.clip(f, 0, 255).astype(np.uint8)).save(f"{OUT}_{mode}.png")
         print(mode, "still ok"); continue
