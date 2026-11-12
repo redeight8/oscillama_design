@@ -45,12 +45,21 @@ EXPO = 1.08                                         # leve aumento de exposiçã
 INTRO_R = [LOW, LOW, LOW, LOW, 0.85, 0.2, LOW, LOW, 1.0, 0.35, LOW, 1.0, 0.6, 1, 1, 1, 1, 1]
 INTRO_B = [LOW, LOW, LOW, LOW, LOW, LOW, 0.75, 0.1, LOW, LOW, 1.0, 0.4, 1.0, 0.8, 1, 1, 1, 1]
 OUTRO = [1.0, 0.6, 0.25, LOW]                             # no fim as luzes baixam (sem apagar) e o loop recomeça
+LUZ_MODO = next((a.split("=")[1] for a in ARGS if a.startswith("luz=")), "pisca")   # pisca | lenta
+
 def luzes(k):
+    if LUZ_MODO == "lenta":
+        # as luzes sobem devagar, em camadas: o vermelho primeiro, o azul logo depois; no fim, baixam juntas
+        t = k / FPS
+        out = 1 - smooth((t - (T - 1.2)) / 1.1)
+        r = LOW + (1 - LOW) * smooth(t / 2.4) * out
+        b = LOW + (1 - LOW) * smooth((t - 0.8) / 2.2) * out
+        return r, b
     if k < len(INTRO_R): return INTRO_R[k], INTRO_B[k]
     j = k - (N - len(OUTRO))
     if j >= 0: return OUTRO[j], OUTRO[j]
     return 1.0, 1.0
-T_ON = len(INTRO_R) / FPS                                  # 1,5 s: a partir daqui a sala está acesa
+T_ON = (len(INTRO_R) / FPS) if LUZ_MODO == "pisca" else 2.2   # a partir daqui a sala está acesa
 
 def luz_gain(img, sa, r, b):
     if r == 1 and b == 1: return None
