@@ -28,7 +28,7 @@ As versões estáticas estão em `arte/estaticas/`.
 O EP usa síntese e samples processados em sampler granular: o som é desmontado e remontado. A arte trata o texto como som.
 
 - **Anúncio (foto 10).** O braço do “r” de “talhr” estica até alcançar a data: o tempo até o lançamento.
-- **Capa (foto 15).** O lettering “talhr” vem da capa do EP. O braço do “r” estica até a borda, como um time-stretch, e volta inteiro. Ele atravessa a linha do tempo *passado · presente · futuro*. O olho do Felipe faz o mesmo gesto, alternando com o “r”: o “r” estica de 0 a 5 s e o olho de 5 a 10 s. Com um zoom de 15%, o olho fica na linha do terço superior. As luzes do fundo (o halo vermelho e a esfera azul) falham como mau contato, e o Felipe perde parte da luz da cor que falha.
+- **Capa (foto 15).** O lettering “talhr” vem da capa do EP. O braço do “r” estica até a borda, como um time-stretch, e volta inteiro. Ele atravessa a linha do tempo *passado · presente · futuro*. O olho do Felipe faz o mesmo gesto, alternando com o “r”: o “r” estica de 0 a 5 s e o olho de 5 a 10 s. Com um zoom de 15%, o olho fica na linha do terço superior.
 - **Contracapa (foto 01).** O rastro do “r” atravessa da capa para a contracapa, na mesma altura e no mesmo instante. O efeito *esticar* age só no fundo; a figura e a fileira de olhos ficam intactas.
 - **Ficha técnica (foto 11, sem rosto).** O recorte mostra só as ondas de distorção da foto, como um sinal de áudio.
 - **Agradecimentos (foto 09, sem rosto).** Um recorte abstrato da foto, um gradiente de vermelho para magenta com luz entrando pela direita.
@@ -70,7 +70,7 @@ python3 scripts/anuncio.py arte/animacoes/00_anuncio_3d 3d
 ```
 
 ```bash
-python3 scripts/capa.py 15.png assets/mascara_15.png assets/lettering_talhr.png arte/animacoes/01_capa_3d 3d olho=esticar luzes
+python3 scripts/capa.py 15.png assets/mascara_15.png assets/lettering_talhr.png arte/animacoes/01_capa_3d 3d olho=esticar
 ```
 
 ```bash
@@ -92,7 +92,7 @@ python3 scripts/anuncio.py arte/estaticas/anuncio still
 ```
 
 ```bash
-python3 scripts/capa.py 15.png assets/mascara_15.png assets/lettering_talhr.png arte/estaticas/capa still olho=esticar luzes
+python3 scripts/capa.py 15.png assets/mascara_15.png assets/lettering_talhr.png arte/estaticas/capa still olho=esticar
 ```
 
 ```bash
@@ -113,7 +113,7 @@ O anúncio, a ficha e os agradecimentos já geram a versão leve. Para gerar a d
 ffmpeg -i arte/animacoes/01_capa_3d.mp4 -c:v libx264 -preset slow -crf 23 -pix_fmt yuv420p -movflags +faststart arte/animacoes/01_capa_3d_instagram.mp4
 ```
 
-Os parâmetros principais ficam no topo de cada script: `ZOOM`, `CAM`, `DEPTH`, `CUT`, `EYE_*`, `LUZ_BASE`, `SUJ_AMT`, `RED`/`BLUE` (o roteiro das falhas de luz) e `INT` (intensidade do fundo da contracapa).
+Os parâmetros principais ficam no topo de cada script: `ZOOM`, `CAM`, `DEPTH`, `CUT`, `EYE_*` e `INT` (intensidade do fundo da contracapa). A capa ainda aceita a opção `luzes` (as luzes do fundo falhando), testada e deixada de fora da versão final.
 
 As máscaras em `assets/` foram geradas com `rembg` (modelo `u2net_human_seg`). Os scripts em `scripts/exploracoes/` são rascunhos e ainda usam caminhos da sessão em que foram criados.
 
