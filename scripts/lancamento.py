@@ -15,12 +15,14 @@ RAIZ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 FONTES = os.path.join(RAIZ, "fontes")
 MONO = os.path.join(FONTES, "JetBrainsMono-Regular.ttf")
 MONO_M = os.path.join(FONTES, "JetBrainsMono-Medium.ttf")
+SERIF = os.path.join(FONTES, "InstrumentSerif-Regular.ttf")   # a data
 OUT = sys.argv[1]
 ARGS = sys.argv[2:]
 SC = 1.0
 for a in ARGS:
     if a.startswith("escala="): SC = float(a.split("=")[1])
 MODES = [a for a in ARGS if a in "ABCD" and len(a) == 1] or list("ABCD")
+STILL = "still" in ARGS
 W, H = int(1080 * SC) // 2 * 2, int(1350 * SC) // 2 * 2   # pares (exigência do H.264)
 FPS, T = 12, 9.0
 N = int(FPS * T)
@@ -75,38 +77,62 @@ def shift(img, dx, dy, scale=1.0, border=cv2.BORDER_REFLECT):
 M_ = px(92)
 
 # ================================================================ A · a sala acende
+# zoom de 1,55x: o rosto quase na borda esquerda, as ondas ocupando ~2/3 da peça (recorte direto da foto original)
+A_BOX = (696, 248, 2038, 1926)                        # x0, y0, x1, y1 na foto 11 (proporção 4:5)
+def crop_A(path, mode):
+    return np.asarray(Image.open(path).convert(mode).crop(A_BOX).resize((W, H), Image.LANCZOS)).astype(np.float32)
+
 def setup_A():
-    small = cv2.resize(photo.astype(np.uint8), (W // 3, H // 3), interpolation=cv2.INTER_AREA)
-    hole = cv2.dilate(cv2.resize((alpha > 0.15).astype(np.uint8) * 255, (W // 3, H // 3)), np.ones((9, 9), np.uint8))
+    ph = crop_A(os.path.join(RAIZ, "11.png"), "RGB")
+    al = crop_A(os.path.join(RAIZ, "assets", "mascara_11.png"), "L") / 255
+    small = cv2.resize(ph.astype(np.uint8), (W // 3, H // 3), interpolation=cv2.INTER_AREA)
+    hole = cv2.dilate(cv2.resize((al > 0.15).astype(np.uint8) * 255, (W // 3, H // 3)), np.ones((9, 9), np.uint8))
     fill = cv2.GaussianBlur(cv2.resize(cv2.inpaint(small, hole, 12, cv2.INPAINT_TELEA), (W, H)), (0, 0), 6 * SC)
-    a3 = cv2.GaussianBlur(alpha, (0, 0), 3 * SC)[..., None]
-    bg = photo * (1 - a3) + fill.astype(np.float32) * a3
-    # data gigante empilhada à direita, na parede atrás dele
+    a3 = cv2.GaussianBlur(al, (0, 0), 3 * SC)[..., None]
+    bg = ph * (1 - a3) + fill.astype(np.float32) * a3
+    # data: "26" / "11" na Instrument Serif, à direita, dentro das ondas
     t, d = canvas()
-    f = ImageFont.truetype(MONO_M, px(290))
-    for i, s_ in enumerate(["26", "11"]):              # abaixo do topete, onde as ondas passam por cima
-        d.text((W - M_ + px(16), px(330) + i * px(262)), s_, font=f, fill=255, anchor="ra")
+    f = ImageFont.truetype(SERIF, px(440))
+    b26, b11 = f.getbbox("26"), f.getbbox("11")
+    h26 = b26[3] - b26[1]
+    top = px(360)
+    d.text((W - M_ - b26[2], top - b26[1]), "26", font=f, fill=255)
+    y11 = top + h26 + px(46)
+    d.text((W - M_ - b11[2], y11 - b11[1]), "11", font=f, fill=255)
     date = arr(t)
+    bottom = y11 + (b11[3] - b11[1])
+    # a informação colada na data (não deforma)
+    t, d = canvas()
+    d.text((W - M_, bottom + px(34)), "em todas as plataformas digitais", font=ImageFont.truetype(MONO_M, px(20)), fill=250, anchor="ra")
+    info = arr(t)
     # textos da frente
     t, d = canvas()
     d.text((M_, px(86)), "oscillama", font=ImageFont.truetype(MONO_M, px(20)), fill=255, anchor="la")
-    lt = lettering(px(380))
     front = arr(t)
-    front = paste(front, lt, M_, H - px(150) - lt.shape[0])
-    t, d = canvas()
-    d.text((M_, H - px(118)), "novo ep  ·  em todas as plataformas digitais", font=ImageFont.truetype(MONO_M, px(19)), fill=245, anchor="la")
-    front = np.maximum(front, arr(t))
-    return dict(bg=bg, date=date, front=front)
+    lt = lettering(px(400))
+    front = paste(front, lt, M_, H - px(120) - lt.shape[0])
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    return dict(bg=bg, ph=ph, al=al, date=date, info=info, front=front, yy=yy, xx=xx)
+
+def warp_date(S, t):
+    """as ondas modulam os números: deslocamento horizontal que cresce para a direita, como as ondas da foto"""
+    yy, xx = S["yy"], S["xx"]
+    ramp = np.clip((xx / W - 0.35) / 0.65, 0, 1) ** 1.3
+    ph = 2 * math.pi * t / T
+    dx = px(22) * ramp * (np.sin(2 * np.pi * yy / px(190) + ph * 2 + xx / px(300))
+                          + 0.25 * np.sin(2 * np.pi * yy / px(61) - ph * 3))
+    return cv2.remap(S["date"], (xx + dx).astype(np.float32), yy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
 
 def frame_A(S, k):
     t = k / FPS
     rev = ease((t - T_ON) / 0.6)                          # a data acende com a sala
     push = smooth((t - T_ON) / 6.0)                       # câmera avança devagar
     cx = px(14) * math.sin(2 * math.pi * t / T); cy = px(6) * math.cos(2 * math.pi * t / T)
-    sc = 1.02 + 0.05 * push
+    sc = 1.02 + 0.04 * push
     bg = shift(S["bg"], -cx * 0.3, -cy * 0.3, sc - 0.02)
-    dm = shift(S["date"], -cx * 0.6, -cy * 0.6, sc - 0.01, cv2.BORDER_CONSTANT)[..., None] * rev * 0.92
-    sj = shift(photo, -cx, -cy, sc); sa = shift(alpha, -cx, -cy, sc)[..., None]
+    dmask = np.maximum(warp_date(S, t), S["info"])
+    dm = shift(dmask, -cx * 0.6, -cy * 0.6, sc - 0.01, cv2.BORDER_CONSTANT)[..., None] * rev * 0.94
+    sj = shift(S["ph"], -cx, -cy, sc); sa = shift(S["al"], -cx, -cy, sc)[..., None]
     f = bg * (1 - sa) + sj * sa
     # a data fica na parede, mas as ondas passam através dela (onde há figura, ela fica a 50%)
     de = dm * (1 - 0.5 * sa)
@@ -120,13 +146,13 @@ def frame_A(S, k):
 def setup_B():
     t, d = canvas()
     d.text((M_, px(86)), "oscillama", font=ImageFont.truetype(MONO_M, px(20)), fill=255, anchor="la")
-    d.text((W - M_, px(86)), "novo ep", font=ImageFont.truetype(MONO_M, px(20)), fill=255, anchor="ra")
-    fd = ImageFont.truetype(MONO_M, px(150))
-    d.text((W // 2, H - px(300)), "26.11", font=fd, fill=255, anchor="ms")
-    d.text((W // 2, H - px(110)), "em todas as plataformas digitais", font=ImageFont.truetype(MONO_M, px(19)), fill=245, anchor="ms")
+    # data (menor, na Instrument Serif) colada a "em todas as plataformas digitais"
+    fd = ImageFont.truetype(SERIF, px(124))
+    d.text((W // 2, H - px(230)), "26.11", font=fd, fill=255, anchor="ms")
+    d.text((W // 2, H - px(180)), "em todas as plataformas digitais", font=ImageFont.truetype(MONO_M, px(20)), fill=245, anchor="ms")
     m = arr(t)
     lt = lettering(px(560))
-    m = paste(m, lt, (W - lt.shape[1]) // 2, H - px(520) - lt.shape[0] // 2)
+    m = paste(m, lt, (W - lt.shape[1]) // 2, H - px(470) - lt.shape[0] // 2)
     veil = np.zeros((H, W), np.float32); veil[int(H * 0.55):] = 1
     veil = cv2.GaussianBlur(veil, (0, 0), px(90))[..., None]
     return dict(text=m, veil=veil)
@@ -227,6 +253,11 @@ SETUP = {"A": setup_A, "B": setup_B, "C": setup_C, "D": setup_D}
 FRAME = {"A": frame_A, "B": frame_B, "C": frame_C, "D": frame_D}
 for mode in MODES:
     S = SETUP[mode]()
+    if STILL:
+        k = int(7.4 * FPS)
+        f = FRAME[mode](S, k) + np.random.default_rng(4).normal(0, 12, (H, W, 1))
+        Image.fromarray(np.clip(f, 0, 255).astype(np.uint8)).save(f"{OUT}_{mode}.png")
+        print(mode, "still ok"); continue
     rng = np.random.default_rng(4)
     acc, frames = None, []
     for kk in range(N + 6):                               # 6 quadros de aquecimento do obturador
