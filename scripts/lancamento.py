@@ -23,6 +23,7 @@ for a in ARGS:
     if a.startswith("escala="): SC = float(a.split("=")[1])
 MODES = [a for a in ARGS if a in "ABCD" and len(a) == 1] or list("ABCD")
 STILL = "still" in ARGS
+DATA = next((a.split("=")[1] for a in ARGS if a.startswith("data=")), "ponto")   # layout do 26/11 na proposta A
 W, H = int(1080 * SC) // 2 * 2, int(1350 * SC) // 2 * 2   # pares (exigência do H.264)
 FPS, T = 12, 9.0
 N = int(FPS * T)
@@ -98,14 +99,32 @@ def setup_A():
     right = W - M_
     left = right - w26
     top = px(360)
-    d.text((left - b26[0], top - b26[1]), "26", font=f, fill=255)
-    # "11" com a mesma largura do "26": o primeiro 1 encosta na esquerda do bloco, o segundo na direita
     y11 = top + h26 + px(46)
-    b1 = f.getbbox("1")
-    d.text((left - b1[0], y11 - b1[1]), "1", font=f, fill=255)
-    d.text((right - b1[2], y11 - b1[1]), "1", font=f, fill=255)
+    b11 = f.getbbox("11"); w11 = b11[2] - b11[0]
+    if DATA == "ponto":                 # "26" / ".11": o ponto da data ocupa o vão
+        bp = f.getbbox(".11")
+        d.text((left - b26[0], top - b26[1]), "26", font=f, fill=255)
+        d.text((right - bp[2], y11 - b11[1]), ".11", font=f, fill=255)
+    elif DATA == "centro":              # os dois no mesmo eixo central
+        cxd = (left + right) / 2
+        d.text((cxd - w26 / 2 - b26[0], top - b26[1]), "26", font=f, fill=255)
+        d.text((cxd - w11 / 2 - b11[0], y11 - b11[1]), "11", font=f, fill=255)
+    elif DATA == "esquerda":            # alinhados pela esquerda
+        d.text((left - b26[0], top - b26[1]), "26", font=f, fill=255)
+        d.text((left - b11[0], y11 - b11[1]), "11", font=f, fill=255)
+    elif DATA == "esticado":            # o "11" esticado na horizontal até a largura do "26"
+        d.text((left - b26[0], top - b26[1]), "26", font=f, fill=255)
+        g = Image.new("L", (w11 + 4, b11[3] - b11[1] + 4), 0)
+        ImageDraw.Draw(g).text((2 - b11[0], 2 - b11[1]), "11", font=f, fill=255)
+        g = g.resize((w26 + 4, g.size[1]), Image.LANCZOS)
+        t.paste(255, (int(left) - 2, int(y11) - 2), g)
+    else:                               # "espacado": os dois 1 nas bordas do bloco
+        d.text((left - b26[0], top - b26[1]), "26", font=f, fill=255)
+        b1 = f.getbbox("1")
+        d.text((left - b1[0], y11 - b1[1]), "1", font=f, fill=255)
+        d.text((right - b1[2], y11 - b1[1]), "1", font=f, fill=255)
     date = arr(t)
-    bottom = y11 + (b1[3] - b1[1])
+    bottom = y11 + (b11[3] - b11[1])
     # a informação colada na data (não deforma), em duas linhas alinhadas à direita
     t, d = canvas()
     fi = ImageFont.truetype(MONO_M, px(20))
