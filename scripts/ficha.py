@@ -21,8 +21,10 @@ MONO_L = os.path.join(FONTES, "JetBrainsMono-Light.ttf")
 MONO_M = os.path.join(FONTES, "JetBrainsMono-Medium.ttf")
 OUT = sys.argv[1]
 ANIM = "3d" in sys.argv[2:]
-MODES = [m for m in sys.argv[2:] if m != "3d"] or ["onda", "ausencia"]
+MODES = [m for m in sys.argv[2:] if m not in ("3d", "quadrado")] or ["onda", "ausencia"]
+QUADRADO = "quadrado" in sys.argv   # carrossel 1:1 (1080x1080), na proporção da capa do EP
 W, H = 1080, 1350
+if QUADRADO: H = 1080
 OFF = np.array([236, 228, 232], np.float32)
 
 def light_trail(img, L, thresh=110, gain=0.7):
@@ -35,7 +37,8 @@ def bg_onda():
     im = Image.open(os.path.join(RAIZ, "11.png")).convert("RGB")
     # região das ondas, à direita e abaixo do rosto (sem rosto)
     x0, y0, cw = 1060, 1400, 1020
-    ch = int(cw * 5 / 4)
+    ch = cw if QUADRADO else int(cw * 5 / 4)
+    if QUADRADO: y0 += 127
     y0 = min(y0, im.size[1] - ch)
     return np.asarray(im.crop((x0, y0, x0 + cw, y0 + ch)).resize((W, H), Image.LANCZOS)).astype(np.float32)
 

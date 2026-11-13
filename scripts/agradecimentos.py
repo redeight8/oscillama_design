@@ -17,8 +17,10 @@ MONO = os.path.join(FONTES, "JetBrainsMono-Regular.ttf")
 MONO_M = os.path.join(FONTES, "JetBrainsMono-Medium.ttf")
 OUT = sys.argv[1]
 ANIM = "3d" in sys.argv[2:]
-MODES = [m for m in sys.argv[2:] if m != "3d"] or ["magenta"]   # aprovado: magenta ("luz" estourava o topo)
+MODES = [m for m in sys.argv[2:] if m not in ("3d", "quadrado")] or ["magenta"]   # aprovado: magenta ("luz" estourava o topo)
+QUADRADO = "quadrado" in sys.argv   # carrossel 1:1 (1080x1080), na proporção da capa do EP
 W, H = 1080, 1350
+if QUADRADO: H = 1080
 OFF = np.array([236, 228, 232], np.float32)
 
 def light_trail(img, L, thresh=110, gain=0.7):
@@ -32,7 +34,7 @@ def background(mode):
     if mode == "luz":
         crop = im.crop((0, 300, 760, 1250)).rotate(180)   # feixe no meio da tela, longe do lettering
     else:
-        crop = im.crop((1260, 0, 2080, 1025))
+        crop = im.crop((1260, 100, 2080, 920)) if QUADRADO else im.crop((1260, 0, 2080, 1025))
     bg = np.asarray(crop.resize((W, H), Image.LANCZOS)).astype(np.float32)
     # o recorte é ampliado ~1,3x: um leve desfoque evita que o granulado original vire "pixel"
     return cv2.GaussianBlur(bg, (0, 0), 1.2)

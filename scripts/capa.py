@@ -129,19 +129,30 @@ ARM_TOP = yb - mh + int(arm.min())
 def f_(path, size): return ImageFont.truetype(path, size)
 
 def info_mask():
-    # cada informação aparece UMA vez (versão para o dia do lançamento, sem data):
-    # talhr · oscillama · passado/presente/futuro · disponível em todas as plataformas digitais
+    # cada informação aparece UMA vez (post da semana anterior ao lançamento):
+    # talhr · oscillama · 26.11 | lançamento em todas as plataformas digitais
     # · gêneros · laboratório de criação sonora
     t = Image.new("L", (W, H), 0); d = ImageDraw.Draw(t)
     M = 52
     d.text((M, 50), "oscillama", font=f_(MONO_M, 19), fill=255, anchor="la")
-    lx0, lx1 = x0 + cut + 6, W - M - 40
-    for i, w in enumerate(["passado", "presente", "futuro"]):
-        x = lx0 + (lx1 - lx0) * i / 2
-        d.text((x, ARM_TOP - 24), w, font=f_(MONO_M, 13), fill=200, anchor=["ls", "ms", "rs"][i])
-        d.line([(x, ARM_TOP - 19), (x, ARM_TOP - 13)], fill=170, width=1)
-    # base: disponível em todas as plataformas digitais
-    d.text((x0 + 8, yb + 32), "disponível em todas as plataformas digitais", font=f_(MONO_M, 17), fill=240, anchor="la")
+    # base (post da semana anterior): 26.11 | lançamento em todas as / plataformas digitais — mesma altura
+    fl = f_(MONO_M, 16)
+    top = yb + 30
+    l1 = ("lançamento em todas as", top)
+    l2 = ("plataformas digitais", top + 23)
+    bx_top = top + fl.getbbox(l1[0], anchor="la")[1]
+    bx_bot = l2[1] + fl.getbbox(l2[0], anchor="la")[3]
+    hb = bx_bot - bx_top
+    size = 20
+    while f_(MONO, size + 1).getbbox("26.11", anchor="la")[3] - f_(MONO, size + 1).getbbox("26.11", anchor="la")[1] <= hb:
+        size += 1
+    fd = f_(MONO, size); bb = fd.getbbox("26.11", anchor="la")
+    dx = x0 + 8
+    d.text((dx - bb[0], bx_top - bb[1]), "26.11", font=fd, fill=255, anchor="la")
+    lx = dx + (bb[2] - bb[0]) + 18
+    d.line([(lx, bx_top), (lx, bx_bot)], fill=220, width=1)
+    for txt, y in (l1, l2):
+        d.text((lx + 18, y), txt, font=fl, fill=240, anchor="la")
     # frase vertical: lida de baixo para cima, centralizada entre a esfera azul e o rastro do 'r'
     SPHERE_BOTTOM = round(zoom_y(350))      # a esfera sobe com o zoom
     frase = "ambient / idm / house / techno  ·  laboratório de criação sonora"

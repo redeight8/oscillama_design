@@ -13,7 +13,9 @@ import numpy as np, cv2
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 PHOTO, MASK, LET, OUT = sys.argv[1:5]
+QUADRADO = "quadrado" in sys.argv   # carrossel 1:1 (1080x1080), na proporção da capa do EP
 W, H, FPS, N = 1080, 1350, 12, 120
+if QUADRADO: H = 1080
 CAM = (17, 8.5)        # 15% menos que nos outros cards (pedido: balançava demais)
 DEPTH = {"bg": 0.35, "subj": 1.0, "text": 1.7}
 INT = 0.85
@@ -22,7 +24,9 @@ OFF = np.array([236, 228, 232], np.float32)
 rng = np.random.default_rng(4)
 
 def crop45(im):
-    w, h = im.size; nh = int(w * 5 / 4); y0 = int((h - nh) * 0.35)
+    w, h = im.size
+    if QUADRADO: nh = w; y0 = 520              # quadrado: a fileira de olhos no quarto de cima
+    else: nh = int(w * 5 / 4); y0 = int((h - nh) * 0.35)
     return im.crop((0, y0, w, y0 + nh)).resize((W, H), Image.LANCZOS)
 
 photo = np.asarray(crop45(Image.open(PHOTO).convert("RGB"))).astype(np.float32)
@@ -135,6 +139,7 @@ def static_text():
     l1 = textwrap.wrap(P1, int(CW // f.getlength("m")))
     end = ARM_TOP - 34
     y = min(int(650 * 1.15), end - (len(l1) + len(P2_LINES)) * LEAD - GAP)
+    if QUADRADO: y = 560                        # sem o rastro do 'r': o texto sobre o corpo
     for ln in l1: d.text((X, y), ln, font=f, fill=245, anchor="la"); y += LEAD
     y += GAP
     for ln in P2_LINES: d.text((X, y), ln, font=f, fill=215, anchor="la"); y += LEAD
@@ -143,6 +148,7 @@ def static_text():
 STATIC = static_text()
 
 def text_mask(t):
+    if QUADRADO: return STATIC                  # sem o rastro do 'r' no carrossel 1:1
     t2, env = stretch_env(t)
     lens = BLENS * env * (0.7 + 0.3 * np.sin(BPH + 2 * math.pi * t2 * 2))
     band = (XS < lens[:, None]) * col[:, None] * np.clip(0.35 * (1 - XS / np.maximum(lens[:, None], 1)), 0, 1)

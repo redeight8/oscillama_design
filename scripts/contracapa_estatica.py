@@ -10,14 +10,18 @@ import numpy as np, cv2
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 PHOTO, MASK, LET, OUT = sys.argv[1:5]
-MODES = sys.argv[5:] or ["onda", "esticar", "graos"]
+MODES = [m for m in sys.argv[5:] if m != "quadrado"] or ["onda", "esticar", "graos"]
 INT = 0.85   # intensidade máxima do efeito de fundo (1.0 = versão anterior)
+QUADRADO = "quadrado" in sys.argv   # carrossel 1:1 (1080x1080), na proporção da capa do EP
 W, H = 1080, 1350
+if QUADRADO: H = 1080
 MONO_L = os.path.join(FONTES, "JetBrainsMono-Regular.ttf")   # legibilidade: blocos em Regular (antes Light)
 OFF = np.array([236, 228, 232], np.float32)
 
 def crop45(im):
-    w, h = im.size; nh = int(w * 5 / 4); y0 = int((h - nh) * 0.35)
+    w, h = im.size
+    if QUADRADO: nh = w; y0 = 520              # quadrado: a fileira de olhos no quarto de cima
+    else: nh = int(w * 5 / 4); y0 = int((h - nh) * 0.35)
     return im.crop((0, y0, w, y0 + nh)).resize((W, H), Image.LANCZOS)
 
 photo = np.asarray(crop45(Image.open(PHOTO).convert("RGB"))).astype(np.float32)
@@ -110,6 +114,7 @@ def text_mask():
     # o corpo acima do rastro: termina 34 px antes dele, começando ~15% mais abaixo que antes (650 -> ~748)
     end = ARM_TOP - 34
     start = min(int(650 * 1.15), end - (len(l1) + len(l2)) * LEAD - GAP)
+    if QUADRADO: start = 560                    # sem o rastro do 'r': o texto sobre o corpo
     y = start
     for ln in l1: d.text((X, y), ln, font=f, fill=245, anchor="la"); y += LEAD
     y += GAP
@@ -120,6 +125,7 @@ def text_mask():
         d.text((X, yc + i * LEAD), ln, font=f, fill=245, anchor="la")
     print(f"corpo {start}..{y}; rastro {ARM_TOP}..{ARM_BOT}; conclusão {yc}")
     a = np.asarray(t).astype(np.float32) / 255
+    if QUADRADO: return a                       # no carrossel 1:1 a capa animada não vem antes: sem o rastro do 'r'
     full = np.zeros((H, W), np.float32); full[band_top:band_top + mh] = band
     return np.maximum(a, full)
 
