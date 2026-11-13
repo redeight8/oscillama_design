@@ -21,12 +21,13 @@ ARGS = sys.argv[2:]
 SC = 1.0
 for a in ARGS:
     if a.startswith("escala="): SC = float(a.split("=")[1])
-MODES = [a for a in ARGS if a in "ABCD" and len(a) == 1] or list("ABCD")
+MODES = [a for a in ARGS if a in "ABCDE" and len(a) == 1] or list("ABCD")
 STILL = "still" in ARGS
 CAM = next((a.split("=")[1] for a in ARGS if a.startswith("cam=")), "dolly")   # B: dolly | subida | foco | respira
 DATA = next((a.split("=")[1] for a in ARGS if a.startswith("data=")), "esticado")   # layout do 26/11 na proposta A
 W, H = int(1080 * SC) // 2 * 2, int(1350 * SC) // 2 * 2   # pares (exigência do H.264)
-FPS, T = 12, 9.0
+FPS = 12
+T = float(next((a.split("=")[1] for a in ARGS if a.startswith("dur=")), "9"))   # duração (s)
 N = int(FPS * T)
 OFF = np.array([236, 228, 232], np.float32)
 px = lambda v: int(round(v * SC))
@@ -49,6 +50,7 @@ OUTRO = [1.0, 0.6, 0.25, LOW]                             # no fim as luzes baix
 LUZ_MODO = next((a.split("=")[1] for a in ARGS if a.startswith("luz=")), "lenta")   # lenta (padrão) | pisca
 
 def luzes(k):
+    if LUZ_MODO == "nenhuma": return 1.0, 1.0
     if LUZ_MODO == "lenta":
         # as luzes sobem devagar, em camadas: o vermelho primeiro, o azul logo depois; no fim, baixam juntas
         t = k / FPS
@@ -453,9 +455,98 @@ def frame_D(S, k):
     tm = S["text"][..., None] * smooth((t - T_ON - 3.9) / 0.8)
     return f * (1 - tm) + OFF * tm
 
+# ================================================================ E · edição (B + dolly, com cortes)
+# 0-1 s: detalhe do ombro · 1-2 s: o rosto cortado ao meio pela borda direita · 2 s: corte para a imagem
+# inteira (dolly) · 4 s: o texto entra (talhr → 26.11 → oscillama e plataformas) · até o fim, tudo legível.
+# cada corte é marcado por 2 quadros de glitch reto; sem luzes. use com dur=20 luz=nenhuma.
+E_CUT1, E_CUT2, E_TEXT = 1.0, 2.0, 4.0
+E_OMBRO = (150, 1360, 670, 2010)          # recortes na foto 11 (proporção 4:5)
+E_ROSTO = (482, 610, 932, 1172)           # a borda direita passa pelo meio do rosto (recorte mais fechado)
+
+def setup_E():
+    S = setup_B()
+    src = Image.open(os.path.join(RAIZ, "11.png")).convert("RGB")
+    S["d1"] = np.asarray(src.crop(E_OMBRO).resize((W, H), Image.LANCZOS)).astype(np.float32)
+    S["d2"] = np.asarray(src.crop(E_ROSTO).resize((W, H), Image.LANCZOS)).astype(np.float32)
+    # textos separados para entrarem um de cada vez
+    lt = lettering(px(560))
+    S["tx_talhr"] = paste(np.zeros((H, W), np.float32), lt, (W - lt.shape[1]) // 2, H - px(470) - lt.shape[0] // 2)
+    t, d = canvas()
+    d.text((W // 2, H - px(230)), "26.11", font=ImageFont.truetype(SERIF, px(124)), fill=255, anchor="ms")
+    S["tx_data"] = arr(t)
+    t, d = canvas()
+    d.text((W // 2, H - px(180)), "em todas as plataformas digitais", font=ImageFont.truetype(MONO_M, px(20)), fill=245, anchor="ms")
+    d.text((M_, px(86)), "oscillama", font=ImageFont.truetype(MONO_M, px(20)), fill=255, anchor="la")
+    S["tx_info"] = arr(t)
+    return S
+
+def detalhe(S, img, tl, glitch):
+    """um plano de detalhe: onda líquida fluindo e uma leve aproximação"""
+    global YY
+    if YY is None: YY = np.mgrid[0:H, 0:W].astype(np.float32)
+    dx, dy = liquid(tl + 3.0, 260, 420, 1.6, 0.8)
+    a = px(26)
+    f = warp_liquid(img, dx * a, dy * a, chroma=0.15)
+    f = shift_at(f, 0, 0, 1.0 + 0.06 * tl, W / 2, H / 2)
+    if glitch: f = glitch_strips(f, S["strips"], 1.0, tl * 7, frac=0.45, chroma_px=px(14))
+    return f
+
+def frame_E(S, k):
+    global YY
+    if YY is None: YY = np.mgrid[0:H, 0:W].astype(np.float32)
+    y, x = YY
+    t = k / FPS
+    S["_tm"] = 0; S["_sa"] = alpha[..., None]
+    c1, c2 = int(E_CUT1 * FPS), int(E_CUT2 * FPS)
+    if t < E_CUT1:
+        return light_trail(detalhe(S, S["d1"], t, k >= c1 - 1), px(55))
+    if t < E_CUT2:
+        return light_trail(detalhe(S, S["d2"], t - E_CUT1, k <= c1 or k >= c2 - 1), px(55))
+    tl = t - E_CUT2                                       # tempo dentro do plano inteiro
+    u = smooth(tl / (T - E_CUT2))                         # dolly (vertigo) até o fim
+    bs, js = 1.0 + 0.14 * u, 1.14 - 0.14 * u
+    FACE = (W * 0.42, H * 0.30)
+    # fundo
+    eb = resolve(tl, 0.0, 0.6)
+    dx, dy = liquid(t, 300, 520, 1.4, 0.0)
+    ab = px(70) * (0.1 + 0.9 * eb)
+    bg = warp_liquid(S["bg"], dx * ab, dy * ab, chroma=0.25 * eb)
+    bg = glitch_strips(bg, S["strips"], resolve(tl, 0.0, 0.35), t, frac=0.25)
+    bg = cv2.GaussianBlur(bg, (0, 0), px(1.5) + px(20) * eb)
+    bg = shift_at(bg, 0, 0, bs, W / 2, H / 2)
+    # Felipe
+    es = resolve(tl, 0.25, 0.8)
+    edge = -0.35 + (0.55 + 0.35) * (1 - es)
+    ramp = np.clip((x / W - edge) / 0.28, 0, 1) ** 1.3
+    dx, dy = liquid(t, 180, 330, 2.2, 1.3)
+    amp = px(85) * ramp * (0.35 + 0.65 * es)
+    sj = warp_liquid(photo, dx * amp, dy * amp, chroma=0.3 * es + 0.08)
+    sa = warp_liquid(alpha, dx * amp, dy * amp)
+    eg = resolve(tl, 0.1, 0.4)
+    if k <= c2: eg = 1.0                                  # o primeiro quadro do corte é glitch
+    sj = glitch_strips(sj, S["strips"], eg, t, frac=0.35, chroma_px=px(12))
+    sa = glitch_strips(sa, S["strips"], eg, t, frac=0.35)
+    sj = shift_at(sj, 0, 0, js, *FACE); sa = shift_at(sa, 0, 0, js, *FACE)[..., None]
+    img = (bg * (1 - sa) + sj * sa) * (1 - 0.45 * S["veil"])
+    # texto: fixo e centralizado; cada parte entra no seu tempo, saindo da onda até ficar limpa
+    tm = np.zeros((H, W), np.float32)
+    for key, t_in in (("tx_talhr", E_TEXT), ("tx_data", E_TEXT + 0.4), ("tx_info", E_TEXT + 0.8)):
+        if t < t_in: continue
+        m = S[key]
+        et = resolve(t, t_in, 0.35)
+        if et > 0.01:
+            dxt, dyt = liquid(t, 110, 210, 3.5, 2.4)
+            m = warp_liquid(m, dxt * px(70) * et, dyt * px(70) * et, border=cv2.BORDER_CONSTANT)
+            m = glitch_strips(m, S["strips"], resolve(t, t_in, 0.25), t, frac=0.4)
+        tm = np.maximum(tm, m * smooth((t - t_in) / 0.45))
+    tm = tm[..., None]
+    S["_sa"], S["_tm"] = sa, tm
+    img = img * (1 - tm) + OFF * tm
+    return light_trail(img, px(55))
+
 # ================================================================ render
-SETUP = {"A": setup_A, "B": setup_B, "C": setup_C, "D": setup_D}
-FRAME = {"A": frame_A, "B": frame_B, "C": frame_C, "D": frame_D}
+SETUP = {"A": setup_A, "B": setup_B, "C": setup_C, "D": setup_D, "E": setup_E}
+FRAME = {"A": frame_A, "B": frame_B, "C": frame_C, "D": frame_D, "E": frame_E}
 for mode in MODES:
     S = SETUP[mode]()
     if STILL:
@@ -468,7 +559,8 @@ for mode in MODES:
     for kk in range(N + 6):                               # 6 quadros de aquecimento do obturador
         k = (kk - 6) % N
         f = FRAME[mode](S, k)
-        acc = f if acc is None else acc * 0.5 + f * 0.5
+        corte = mode == "E" and k in (0, int(E_CUT1 * FPS), int(E_CUT2 * FPS))
+        acc = f if (acc is None or corte) else acc * 0.5 + f * 0.5
         if kk < 6: continue
         r_, b_ = luzes(k)                                 # as luzes entram depois do obturador: cortes secos
         g = luz_gain(acc, S.get("_sa", alpha[..., None]), r_, b_)
