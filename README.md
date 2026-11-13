@@ -4,24 +4,24 @@ Peças animadas para o lançamento do EP **talhr**, de **oscillama** (Felipe Cou
 
 ## Para postar
 
-**Semana anterior: arte de lançamento (anúncio da data).** Um post de feed com um vídeo de 20 s:
+**Semana anterior: a capa animada, com a data.** Um post de feed, 4:5 (1080×1350):
 
-- `arte/animacoes/00_lancamento_3d.mp4`
+- `arte/animacoes/00_post_semana_capa_3d.mp4`
 
-**Dia do lançamento (26.11).** Um carrossel com quatro vídeos, nesta ordem:
+**Dia do lançamento (26.11).** Um carrossel em 1:1 (1080×1080), na proporção da capa do EP, nesta ordem:
 
-1. `arte/animacoes/01_capa_3d.mp4`
-2. `arte/animacoes/02_contracapa_3d.mp4`
-3. `arte/animacoes/03_ficha_3d.mp4`
-4. `arte/animacoes/04_agradecimentos_3d.mp4`
+1. a capa do EP: `oscillama talhr capa.png`, o arquivo original da Taís Monteiro
+2. `arte/animacoes/02_contracapa_1x1_3d.mp4`
+3. `arte/animacoes/03_ficha_1x1_3d.mp4`
+4. `arte/animacoes/04_agradecimentos_1x1_3d.mp4`
 
-Todos têm 1080×1350 (4:5) e 12 fps. Os do carrossel têm 10 s em loop; a arte de lançamento tem 20 s. Também estão na pasta:
+Os vídeos têm 12 fps e 10 s em loop. Também estão na pasta:
 
-- `*_3d.mp4`: masters em qualidade máxima. Use estes para postar: o Instagram recomprime todo vídeo, e quanto melhor a origem, melhor o resultado. O master de 20 s usa um pouco mais de compressão (CRF 21) para caber no limite de 100 MB do GitHub.
+- `*_3d.mp4`: masters em qualidade máxima. Use estes para postar: o Instagram recomprime todo vídeo, e quanto melhor a origem, melhor o resultado.
 - `*_instagram.mp4`: a mesma coisa com mais compressão, para quando o upload estiver lento ou para mandar por mensagem.
 - `*.gif`: só pré-visualização, em resolução reduzida.
 
-As versões estáticas estão em `arte/estaticas/`.
+As versões estáticas estão em `arte/estaticas/`. As versões anteriores em 4:5 do carrossel (`01_capa_3d`, `02_contracapa_3d`, `03_ficha_3d`, `04_agradecimentos_3d`) e a arte de lançamento de 20 s (`00_lancamento_3d`) continuam na pasta como alternativas.
 
 ## Conceito
 
@@ -38,7 +38,7 @@ O EP usa síntese e samples processados em sampler granular: o som é desmontado
 
 Arte de lançamento: oscillama · talhr · 26.11 · em todas as plataformas digitais (data em Instrument Serif)
 
-Capa: oscillama · passado / presente / futuro · disponível em todas as plataformas digitais · ambient / idm / house / techno · laboratório de criação sonora
+Capa (post da semana anterior): oscillama · 26.11 │ lançamento em todas as / plataformas digitais · ambient / idm / house / techno · laboratório de criação sonora
 
 Contracapa:
 
@@ -70,7 +70,7 @@ python3 scripts/lancamento.py arte/animacoes/00_lancamento E dur=20 luz=nenhuma
 ```
 
 ```bash
-python3 scripts/capa.py 15.png assets/mascara_15.png assets/lettering_talhr.png arte/animacoes/01_capa_3d 3d olho=esticar
+python3 scripts/capa.py 15.png assets/mascara_15.png assets/lettering_talhr.png arte/animacoes/00_post_semana_capa_3d 3d olho=esticar
 ```
 
 ```bash
@@ -79,6 +79,20 @@ python3 scripts/contracapa_3d.py 01.png assets/mascara_01.png assets/lettering_t
 
 ```bash
 python3 scripts/ficha.py arte/animacoes/03_ficha_3d onda 3d
+```
+
+Carrossel em 1:1 (acrescente `quadrado`):
+
+```bash
+python3 scripts/contracapa_3d.py 01.png assets/mascara_01.png assets/lettering_talhr.png arte/animacoes/02_contracapa_1x1_3d quadrado
+```
+
+```bash
+python3 scripts/ficha.py arte/animacoes/03_ficha_1x1_3d onda 3d quadrado
+```
+
+```bash
+python3 scripts/agradecimentos.py arte/animacoes/04_agradecimentos_1x1_3d magenta 3d quadrado
 ```
 
 ```bash
