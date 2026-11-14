@@ -47,7 +47,7 @@ INTRO = ("este ep também é resultado de encontros, escutas e trocas. agradeço
 FECHO = "com carinho e gratidão:"
 NOMES = ["ayla lemos", "boro lacerda", "clau aniz", "diego silvestre", "georges boris",
          "joão vitor fidanza", "marianne bonfim", "marcelo rossas", "roberto borges", "samuel carvalho",
-         "thais monteiro", "théo fonseca", "tiago campos", "uirá dos reis", "yuri costa"]
+         "taís monteiro", "théo fonseca", "tiago campos", "uirá dos reis", "yuri costa"]
 
 def wrap_px(text, font, width):
     words, lines, cur = text.split(), [], ""

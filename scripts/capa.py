@@ -119,7 +119,7 @@ def brush_tip(a, frac=0.11, seed=8):
 # let = brush_tip(let)   # desativado: o corte reto é o da capa original
 cut = int(mw * CUT)
 col = let[:, cut - 1:cut + 2].mean(1)
-x0, yb = 70, int(H * 0.80)
+x0, yb = 92, int(H * 0.80)          # margem lateral de 92 px, como na ficha
 Lmax = W - (x0 + cut)
 rowph = np.random.default_rng(3).uniform(0, 6.28, mh)
 
@@ -133,8 +133,8 @@ def info_mask():
     # talhr · oscillama · 26.11 | lançamento em todas as plataformas digitais
     # · gêneros · laboratório de criação sonora
     t = Image.new("L", (W, H), 0); d = ImageDraw.Draw(t)
-    M = 52
-    d.text((M, 50), "oscillama", font=f_(MONO_M, 19), fill=255, anchor="la")
+    M = 92
+    d.text((M, 86), "oscillama", font=f_(MONO_M, 19), fill=255, anchor="la")
     # base (post da semana anterior): 26.11 | lançamento em todas as / plataformas digitais — mesma altura
     fl = f_(MONO_M, 16)
     top = yb + 30
@@ -147,7 +147,7 @@ def info_mask():
     while f_(MONO, size + 1).getbbox("26.11", anchor="la")[3] - f_(MONO, size + 1).getbbox("26.11", anchor="la")[1] <= hb:
         size += 1
     fd = f_(MONO, size); bb = fd.getbbox("26.11", anchor="la")
-    dx = x0 + 8
+    dx = x0 + 4
     d.text((dx - bb[0], bx_top - bb[1]), "26.11", font=fd, fill=255, anchor="la")
     lx = dx + (bb[2] - bb[0]) + 18
     d.line([(lx, bx_top), (lx, bx_bot)], fill=220, width=1)
@@ -162,7 +162,7 @@ def info_mask():
     ImageDraw.Draw(v).text((L // 2, 11), frase, font=fv, fill=195, anchor="mm")
     v = v.rotate(90, expand=True)
     cyv = (SPHERE_BOTTOM + ARM_TOP - 30) / 2
-    t.paste(v, (W - 46, int(cyv - L / 2)), v)
+    t.paste(v, (W - 92 + 4, int(cyv - L / 2)), v)
     print(f"frase vertical: {int(cyv - L/2)}..{int(cyv + L/2)} (centro {cyv:.0f}); espaço {SPHERE_BOTTOM}..{ARM_TOP}")
     return np.asarray(t).astype(np.float32) / 255
 INFO = info_mask()
