@@ -45,9 +45,10 @@ INTRO = ("este ep também é resultado de encontros, escutas e trocas. agradeço
          "impressões, percepções e carinho. cada escuta foi importante para que este trabalho "
          "encontrasse seu caminho.")
 FECHO = "com carinho e gratidão:"
-NOMES = ["ayla lemos", "boro lacerda", "clau aniz", "diego silvestre", "georges boris",
-         "joão vitor fidanza", "marianne bonfim", "marcelo rossas", "roberto borges", "samuel carvalho",
-         "taís monteiro", "théo fonseca", "tiago campos", "uirá dos reis", "yuri costa"]
+NOMES = ["ayla lemos", "boro lacerda", "briar aguarrás", "clau aniz", "diego silvestre",
+         "georges boris", "glhrmee", "joão vitor fidanza", "marcelo rossas", "marianne bonfim",
+         "roberto borges", "samuel carvalho", "taís monteiro", "théo fonseca", "tiago campos",
+         "uirá dos reis", "yuri costa"]
 
 def wrap_px(text, font, width):
     words, lines, cur = text.split(), [], ""
@@ -69,7 +70,8 @@ def text_layers():
     f_txt = ImageFont.truetype(MONO, 23)      # corpo 23, o mesmo da contracapa
     f_nome = ImageFont.truetype(MONO_M, 23)
     intro = wrap_px(INTRO, f_txt, W - 2 * M)
-    COLS, ROWS = 3, 5
+    COLS = 3
+    ROWS = -(-len(NOMES) // COLS)               # 17 nomes → colunas de 6, 6 e 5
     LEAD_T, LEAD_N = 34, 36
     total = len(intro) * LEAD_T + 34 + LEAD_T + 22 + ROWS * LEAD_N
     y = H - MB - total
