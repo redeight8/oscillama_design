@@ -1,6 +1,6 @@
 """oscillama — talhr · LOGOS ANIMADAS (assets avulsos, fundo transparente)
   talhr     — o braço do 'r' estica (time-stretch) e volta inteiro            · 5 s
-  oscillama — uma onda de oscilador atravessa as letras, cresce e se acalma   · 4 s
+  oscillama — o mesmo gesto: a perna do último 'a' estica e volta inteira     · 5 s
 cada uma em duas cores: off-white (o das peças) e a cor original da capa.
 saídas por logo/cor:
   .mov  ProRes 4444 com transparência (Premiere, After Effects, DaVinci, Final Cut)
@@ -34,16 +34,18 @@ def place(piece, x, y):
     a[y:y + h, x:x + w] = piece
     return a
 
-# ------------------------------------------------------------------ talhr
-def talhr_frames():
+# ------------------------------------------------------------------ o gesto: esticar (o mesmo nas duas logos)
+# um corte vertical perto do fim da palavra; a coluna de pixels do corte estica para a direita,
+# cada linha oscilando no seu tempo; quando o efeito recolhe, a letra volta inteira.
+def esticar_frames(name, width, cut_frac, x_off, seed=3):
     N = 5 * FPS
-    lg = load_logo("talhr", 1000)
+    lg = load_logo(name, width)
     mh, mw = lg.shape
-    x0, y0 = (W - mw) // 2 - 120, (H - mh) // 2      # um pouco à esquerda: o esticado tem para onde ir
-    cut = int(mw * 0.86)
+    x0, y0 = (W - mw) // 2 + x_off, (H - mh) // 2
+    cut = int(mw * cut_frac)
     col = lg[:, cut - 2:cut + 2].mean(1)
     Lmax = W - 60 - (x0 + cut)
-    rowph = np.random.default_rng(3).uniform(0, 6.28, mh)
+    rowph = np.random.default_rng(seed).uniform(0, 6.28, mh)
     xs = np.arange(Lmax)[None, :]
     fade = np.linspace(1, 0.0, Lmax)[None, :] ** 0.7
     frames = []
@@ -53,7 +55,7 @@ def talhr_frames():
         lens = Lmax * env * (0.55 + 0.45 * np.sin(rowph + 2 * math.pi * t * 2))
         st = (xs < lens[:, None]).astype(np.float32) * col[:, None] * fade
         rest = np.zeros_like(st); rest[:, :mw - cut] = lg[:, cut:]
-        kk = min(1.0, env * 3.0)                         # o resto do 'r' volta quando o esticado recolhe
+        kk = min(1.0, env * 3.0)                         # o resto da letra volta quando o esticado recolhe
         tail = np.maximum(rest * (1 - kk), st)
         a = np.zeros((H, W), np.float32)
         a[y0:y0 + mh, x0:x0 + cut] = lg[:, :cut]
@@ -61,23 +63,11 @@ def talhr_frames():
         frames.append(a)
     return frames, place(lg, x0, y0)
 
-# ------------------------------------------------------------------ oscillama
+def talhr_frames():
+    return esticar_frames("talhr", 1000, 0.86, -120)        # corta no braço do 'r'
+
 def oscillama_frames():
-    N = 4 * FPS
-    lg = load_logo("oscillama", 1500)
-    mh, mw = lg.shape
-    x0, y0 = (W - mw) // 2, (H - mh) // 2
-    base = place(lg, x0, y0)
-    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
-    frames = []
-    for k in range(N):
-        t = k / N
-        env = math.sin(math.pi * t) ** 2                # cresce e se acalma dentro do loop
-        ph = 2 * math.pi * t
-        dy = 46 * env * (np.sin(2 * np.pi * xx / 520 - ph * 2) + 0.3 * np.sin(2 * np.pi * xx / 170 + ph * 3))
-        dx = 10 * env * np.sin(2 * np.pi * yy / 140 + ph * 2)
-        frames.append(cv2.remap(base, xx + dx, yy - dy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT))
-    return frames, base
+    return esticar_frames("oscillama", 1250, 0.95, -255)    # corta na perna direita do último 'a'
 
 # ------------------------------------------------------------------ obturador lento + export
 def shutter(frames, keep=0.5):

@@ -28,7 +28,7 @@ As versões estáticas estão em `arte/estaticas/`. As versões anteriores em 4:
 Em `arte/logos/` ficam as logos da capa do EP, animadas e com fundo transparente, para usar avulsas (stories, vídeos, edições):
 
 - **talhr:** o braço do “r” estica (time-stretch) e volta inteiro. Loop de 5 s.
-- **oscillama:** uma onda de oscilador atravessa as letras, cresce e se acalma. Loop de 4 s.
+- **oscillama:** o mesmo gesto, na perna direita do último “a”, que estica e volta inteira. Loop de 5 s.
 
 Cada uma vem em duas cores: `offwhite` (o das peças) e `original` (a cor da capa: vermelho no “talhr”, azul no “oscillama”). Todas em 1920×1080, 12 fps, com obturador lento.
 
