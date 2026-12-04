@@ -23,6 +23,29 @@ Os vídeos têm 12 fps e 10 s em loop. Também estão na pasta:
 
 As versões estáticas estão em `arte/estaticas/`. As versões anteriores em 4:5 do carrossel (`01_capa_3d`, `02_contracapa_3d`, `03_ficha_3d`, `04_agradecimentos_3d`) e a arte de lançamento de 20 s (`00_lancamento_3d`) continuam na pasta como alternativas.
 
+## Logos animadas
+
+Em `arte/logos/` ficam as logos da capa do EP, animadas e com fundo transparente, para usar avulsas (stories, vídeos, edições):
+
+- **talhr:** o braço do “r” estica (time-stretch) e volta inteiro. Loop de 5 s.
+- **oscillama:** uma onda de oscilador atravessa as letras, cresce e se acalma. Loop de 4 s.
+
+Cada uma vem em duas cores: `offwhite` (o das peças) e `original` (a cor da capa: vermelho no “talhr”, azul no “oscillama”). Todas em 1920×1080, 12 fps, com obturador lento.
+
+| Arquivo | Para quê |
+|---|---|
+| `*.mov` | ProRes 4444 com transparência: Premiere, After Effects, DaVinci, Final Cut |
+| `*.webm` | VP9 com transparência: web |
+| `*.gif` | transparente, em resolução menor: prévia e uso rápido |
+| `*_fundo-preto.mp4` | sobre preto, para apps sem transparência (CapCut, Instagram): usar em modo “tela” (screen) |
+| `*.png` | estático, transparente |
+
+As logos foram extraídas de novo da capa em 4× (`assets/logo_talhr_alpha.png` e `assets/logo_oscillama_alpha.png`). Para regerar:
+
+```bash
+python3 scripts/logos.py arte/logos
+```
+
 ## Conceito
 
 O EP usa síntese e samples processados em sampler granular: o som é desmontado e remontado. A arte trata o texto como som.
