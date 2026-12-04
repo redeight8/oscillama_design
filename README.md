@@ -27,8 +27,10 @@ As versões estáticas estão em `arte/estaticas/`. As versões anteriores em 4:
 
 Em `arte/logos/` ficam as logos da capa do EP, animadas e com fundo transparente, para usar avulsas (stories, vídeos, edições):
 
-- **talhr:** o braço do “r” estica (time-stretch) e volta inteiro. Loop de 5 s.
-- **oscillama:** o mesmo gesto, na perna direita do último “a”, que estica e volta inteira. Loop de 5 s.
+- **talhr:** o braço do “r” estica (time-stretch) e volta inteiro.
+- **oscillama:** o mesmo gesto, na perna direita do último “a”.
+
+O gesto tem ritmo de sample: um estiramento longo que dispara, gagueja (como scrub de áudio) e volta num tranco, um segundo mais curto e uma piscada. O rastro ondula como forma de onda e se quebra em grãos (falhas, linhas que piscam, pedaços que se descolam). Loops de 5 s. A versão anterior, com o gesto simples, sai com a opção `suave`.
 
 Cada uma vem em duas cores: `offwhite` (o das peças) e `original` (a cor da capa: vermelho no “talhr”, azul no “oscillama”). Todas em 1920×1080, 12 fps, com obturador lento.
 

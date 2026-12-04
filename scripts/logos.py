@@ -18,7 +18,7 @@ from PIL import Image
 RAIZ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 OUT = sys.argv[1]
 QUAIS = [a for a in sys.argv[2:] if a in ("talhr", "oscillama")] or ["talhr", "oscillama"]
-VIVO = "vivo" in sys.argv[2:]   # ritmo de sample + faixa ondulando + grãos
+VIVO = "suave" not in sys.argv[2:]   # padrão: versão viva (ritmo de sample + faixa ondulando + grãos); "suave" = gesto simples
 W, H, FPS = 1920, 1080, 12
 CORES = {"offwhite": (236, 228, 232), "original": None}
 COR_ORIGINAL = {"talhr": (223, 5, 14), "oscillama": (33, 81, 237)}
